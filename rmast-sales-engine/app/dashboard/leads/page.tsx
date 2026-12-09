@@ -14,8 +14,14 @@ interface Lead {
     status: string;
     activityVerdict?: "active" | "review" | "inactive";
     activityScore?: number;
+    optedOut?: boolean;
+    outreachMessages?: { email?: string };
     createdAt: string;
 }
+
+// Statuses a first email moves forward to "Contacted"; past these the
+// lead has already been reached.
+const NOT_YET_CONTACTED = ["New", "Analyzing", "Analyzed"];
 
 interface ImportResult {
     examined: number;
@@ -50,6 +56,7 @@ export default function LeadsPage() {
     const [searching, setSearching] = useState(false);
     const [message, setMessage] = useState("");
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [sendingId, setSendingId] = useState<string | null>(null);
 
     const [niche, setNiche] = useState("");
     const [country, setCountry] = useState("UAE");
@@ -210,6 +217,32 @@ export default function LeadsPage() {
         }
 
         setImporting(false);
+    }
+
+    async function handleSendEmail(lead: Lead) {
+        const content = lead.outreachMessages?.email;
+        if (!content || !lead.email) return;
+        if (!window.confirm(`Send the drafted email to ${lead.companyName} (${lead.email})?`)) return;
+
+        setSendingId(lead._id);
+        setMessage("");
+        try {
+            const res = await fetch(`/api/leads/${lead._id}/messages`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ channel: "email", content }),
+            });
+            const data = await res.json().catch(() => ({}));
+            setMessage(
+                res.ok
+                    ? `✓ Email sent to ${lead.companyName}.`
+                    : `✕ Email to ${lead.companyName} not sent: ${data.error || "Something went wrong."}`
+            );
+            if (res.ok) fetchLeads();
+        } catch {
+            setMessage("Could not reach the server.");
+        }
+        setSendingId(null);
     }
 
     async function handleDelete(id: string, companyName: string) {
@@ -632,6 +665,32 @@ export default function LeadsPage() {
                                     )}
                                 </td>
                                 <td className="px-5 py-3.5 text-right">
+                                    <div className="flex items-center justify-end gap-2">
+                                    {(() => {
+                                        if (!NOT_YET_CONTACTED.includes(lead.status)) {
+                                            return (
+                                                <span className="whitespace-nowrap text-xs font-semibold text-[#2DD4BF]">✓ Contacted</span>
+                                            );
+                                        }
+                                        const draft = lead.outreachMessages?.email;
+                                        const blocked = !draft
+                                            ? "No email draft yet"
+                                            : !lead.email
+                                                ? "No email address for this lead"
+                                                : lead.optedOut
+                                                    ? "Lead opted out"
+                                                    : "";
+                                        return (
+                                            <button
+                                                onClick={() => handleSendEmail(lead)}
+                                                disabled={!!blocked || sendingId === lead._id}
+                                                title={blocked || `Send the drafted email to ${lead.email}`}
+                                                className="whitespace-nowrap rounded-lg bg-[#0D9488] px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:bg-[#14B8A6] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                {sendingId === lead._id ? "Sending..." : "✉ Send Email"}
+                                            </button>
+                                        );
+                                    })()}
                                     <button
                                         onClick={() => handleDelete(lead._id, lead.companyName)}
                                         disabled={deletingId === lead._id}
@@ -639,6 +698,7 @@ export default function LeadsPage() {
                                     >
                                         {deletingId === lead._id ? "Deleting..." : "Delete"}
                                     </button>
+                                    </div>
                                 </td>
                             </tr>
                         ))}
