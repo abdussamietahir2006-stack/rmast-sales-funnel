@@ -61,7 +61,8 @@ Returns `rules` (follow-up every 3 days, max 4, retire 3 days after the last),
 `bookingUrl` (the operator's calendar booking link), and `threads`: every
 emailed lead with `ownerName`, `email`, `location`, `originalSubject`, the full
 `messages` list, `meetingBookedFor`, and which step is due: **`needsReply`**,
-**`followUpDue`** (with `followUpsSent`), **`nudgeDue`**, **`retireDue`**.
+**`followUpDue`** (with `followUpsSent`, `engagement` and `followUpPlan`),
+**`nudgeDue`**, **`retireDue`**.
 
 ### a. Read the inbox and record what arrived
 
@@ -161,19 +162,35 @@ node scripts/engine.mjs follow-up <leadId> <followup.json>
 { "content": "Subject: Re: <originalSubject>\n\nHi <first name>,\n\n..." }
 ```
 
-One follow-up every 3 days, four in total, each different:
+Four follow-ups at most. Every due thread carries a **`followUpPlan`**:
+`track`, `step` (1-4), `early`, `newSubject` and `play`, the move for this
+follow-up. **Write the email to its `play`.** The track comes from
+`engagement` (opens of our emails; opens in the first seconds after sending
+are ignored as mail-server scans):
 
-Each message in `messages` shows `opened` (how many times it was opened) when it's ours. If they opened earlier emails but didn't reply, the interest is there: keep it short and make replying effortless (a yes/no question, or the booking link). If nothing was ever opened, try a different, more specific subject angle in the body's first line.
+- **`hot`**: opened 3+ times, or opened a follow-up. Interested but
+  hesitating: be direct, ask for the call or an easy yes.
+- **`opened`**: opened, didn't reply. It didn't land: ask one question
+  they can answer in a word.
+- **`unopened`**: never opened. They probably never saw it: use a **new
+  subject line** (`newSubject: true`, don't start it with "Re:") and lead
+  with the most specific finding about their business.
 
-1. (`followUpsSent: 0`) A light nudge with one new specific finding from their audit.
-2. (`1`) A different angle: one quick win they could do this week, from their audit.
-3. (`2`) Short social proof of the idea, e.g. what a refreshed site or
-   consistent posting does for a small brokerage (no invented statistics).
-4. (`3`) A polite last note: "I'll close this out; the report and demo stay up."
+Timing: normally every 3 days. If they opened our latest email and a day has
+passed without a reply, it's due early (`early: true`); send it on this run
+while the interest is fresh.
 
-Each is 2-3 sentences (the last 1-2), ends with the `Growth Report:` and
-`Live Demo:` link lines copied **exactly** from the first message in the
-thread, and follows the outreach tone rules. Never invent or alter a link.
+Rules for every follow-up:
+
+- **Never say or hint that you saw them open the email** ("I noticed you
+  opened...", "saw you checked it out"). The opens only choose the play.
+- 2-3 sentences (the last one 1-2), ending in a question that's easy to
+  answer. Where the play mentions the booking link and `bookingUrl` is set,
+  put it on its own line.
+- End with the `Growth Report:` and `Live Demo:` link lines copied
+  **exactly** from the first message in the thread, and follow the outreach
+  tone rules. Never invent or alter a link.
+- Don't repeat an earlier follow-up's angle: read the thread first.
 
 ### e. Remove leads that never replied (`retireDue`)
 

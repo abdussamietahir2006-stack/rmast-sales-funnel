@@ -230,9 +230,52 @@ export const FOLLOW_UP_EVERY_DAYS = 3;
 export const MAX_FOLLOW_UPS = 4;
 /** After the last follow-up, how long to wait for a reply before retiring. */
 export const RETIRE_AFTER_DAYS = 3;
+/**
+ * A lead who opened our latest email but didn't reply is interested now, so
+ * they hear back sooner: this many hours after that first open, instead of
+ * waiting the full FOLLOW_UP_EVERY_DAYS.
+ */
+export const OPENED_FOLLOW_UP_AFTER_HOURS = 24;
+/** Opens across our emails that mark a lead as clearly interested. */
+export const HOT_OPEN_COUNT = 3;
+
+/**
+ * How a lead who hasn't replied has engaged, which decides the follow-up:
+ * - hot: opened several times, or opened a follow-up — interested, hesitating
+ * - opened: saw it, but it didn't land
+ * - unopened: never saw it, so the subject line is what has to change
+ */
+export type FollowUpTrack = "hot" | "opened" | "unopened";
+
+/**
+ * The play for each follow-up (index = follow-ups already sent), by track.
+ * Opens steer the choice only: a message must never say or hint that we saw
+ * them open anything.
+ */
+export const FOLLOW_UP_PLAYS: Record<FollowUpTrack, string[]> = {
+    hot: [
+        "Direct and short: one line tying a finding from their audit to a result they'd want, then ask outright: \"Worth a 15-minute look this week?\" with the booking link.",
+        "Make it effortless: \"Want me to send the 3 fixes as a short checklist? Just reply yes.\"",
+        "Right person: \"Is this something you look after yourself, or should I send it to someone else on your team?\"",
+        "Last note as a yes/no: \"Should I close this out, or keep it open for later this month?\" The report and demo stay up.",
+    ],
+    opened: [
+        "One question they can answer in a word, built from their audit, e.g. \"Is the website or getting more listings the bigger priority right now?\"",
+        "Make it effortless: \"Want me to send the 3 quick fixes as a short checklist? Just reply yes.\"",
+        "Right person: \"Should I send this to someone else on your team?\"",
+        "Last note as a yes/no: \"Should I close this out?\" The report and demo stay up.",
+    ],
+    unopened: [
+        "They likely never saw the first email: a NEW subject line (not \"Re:\"), opening with the single most specific finding about their business.",
+        "Another fresh subject and angle: one quick win they could do this week, from their audit.",
+        "Fresh subject: short social proof of the idea, e.g. what a refreshed site does for a small brokerage (no invented statistics).",
+        "Polite last note: \"I'll close this out; the report and demo stay up.\"",
+    ],
+};
 /** Gentle nudges allowed in a conversation that went quiet after a reply. */
 export const MAX_CONVERSATION_NUDGES = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 interface ThreadMessage {
     direction: "outbound" | "inbound";
@@ -242,6 +285,7 @@ interface ThreadMessage {
     internetMessageId?: string;
     sentiment?: string;
     openCount?: number;
+    firstOpenedAt?: string;
     lastOpenedAt?: string;
 }
 
@@ -270,7 +314,7 @@ export async function getEmailThreads(db: Db) {
                 sort: { sentAt: 1 },
                 projection: {
                     _id: 0, leadId: 1, direction: 1, content: 1, sentAt: 1, providerMessageId: 1,
-                    internetMessageId: 1, sentiment: 1, openCount: 1, lastOpenedAt: 1,
+                    internetMessageId: 1, sentiment: 1, openCount: 1, firstOpenedAt: 1, lastOpenedAt: 1,
                 },
             }
         )
@@ -312,6 +356,27 @@ export async function getEmailThreads(db: Db) {
                 : 0;
             const meetingAt = meetingByLead.get(thread._id) || null;
 
+            // How they've engaged with what we sent (opens in the first
+            // seconds after sending are already dropped by the tracker).
+            const opens = outbound.reduce((n, m) => n + (m.openCount || 0), 0);
+            const openedAFollowUp = outbound.slice(1).some((m) => (m.openCount || 0) > 0);
+            const track: FollowUpTrack =
+                opens >= HOT_OPEN_COUNT || openedAFollowUp ? "hot" : opens > 0 ? "opened" : "unopened";
+            const latestOurs = outbound[outbound.length - 1];
+            const hoursSinceLatestOpened = latestOurs.firstOpenedAt
+                ? (now - Date.parse(latestOurs.firstOpenedAt)) / HOUR_MS
+                : null;
+
+            const canFollowUp = !replied && !optedOut && followUpsSent < MAX_FOLLOW_UPS;
+            const regularFollowUp = daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS;
+            // Opened our latest email but didn't answer: follow up a day later
+            // rather than waiting out the full interval.
+            const earlyFollowUp =
+                !regularFollowUp &&
+                hoursSinceLatestOpened !== null &&
+                hoursSinceLatestOpened >= OPENED_FOLLOW_UP_AFTER_HOURS;
+            const followUpDue = canFollowUp && (regularFollowUp || earlyFollowUp);
+
             return {
                 id: thread._id,
                 companyName: lead.companyName,
@@ -335,11 +400,23 @@ export async function getEmailThreads(db: Db) {
                 followUpsSent,
                 // Their reply is the latest message and nothing has answered it.
                 needsReply: replied && !optedOut && last.direction === "inbound",
-                followUpDue:
-                    !replied &&
-                    !optedOut &&
-                    followUpsSent < MAX_FOLLOW_UPS &&
-                    daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS,
+                engagement: {
+                    track,
+                    opens,
+                    openedLatestEmail: Boolean(latestOurs.firstOpenedAt),
+                    lastOpenedAt: outbound.map((m) => m.lastOpenedAt).filter(Boolean).sort().pop() || null,
+                },
+                followUpDue,
+                // What the next follow-up should do, when one is due.
+                followUpPlan: followUpDue
+                    ? {
+                          track,
+                          step: followUpsSent + 1,
+                          early: earlyFollowUp,
+                          newSubject: track === "unopened",
+                          play: FOLLOW_UP_PLAYS[track][followUpsSent],
+                      }
+                    : null,
                 // A conversation that went quiet on their side after our answer.
                 nudgeDue:
                     replied &&
@@ -430,7 +507,7 @@ export async function sendFollowUp(db: Db, id: string, content: unknown) {
                     : thread && thread.followUpsSent >= MAX_FOLLOW_UPS
                         ? "Not sent: all follow-ups are used; retire this lead."
                         : thread && !thread.optedOut
-                            ? `Not sent: follow-ups go every ${FOLLOW_UP_EVERY_DAYS} days (it has been ${thread.daysSinceLastMessage}).`
+                            ? `Not sent: follow-ups go every ${FOLLOW_UP_EVERY_DAYS} days, or ${OPENED_FOLLOW_UP_AFTER_HOURS} hours after they open our latest email (it has been ${thread.daysSinceLastMessage} days${thread.engagement.openedLatestEmail ? ", opened less than a day ago" : ", not opened yet"}).`
                             : refusal(thread, "follow-up"),
         };
     }
