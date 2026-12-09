@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import clientPromise, { DB_NAME } from "@/lib/db";
+import { pingDb } from "@/lib/db";
 
 export async function GET() {
     try {
-        const client = await clientPromise;
-        await client.db(DB_NAME).command({ ping: 1 });
+        await pingDb();
         return NextResponse.json(
             { status: "ok", db: "connected" },
             { headers: { "Cache-Control": "no-store" } }

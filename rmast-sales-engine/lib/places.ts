@@ -1,4 +1,4 @@
-import { Db } from "mongodb";
+import { Db } from "@/lib/db";
 
 /**
  * Lead discovery via the Google Places API (Text Search).

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ObjectId } from "mongodb";
+import { ObjectId } from "@/lib/db";
 import { getDb } from "@/lib/db";
 import { withPublicLinks } from "@/lib/app-url";
 import { logActivity } from "@/lib/pipeline";

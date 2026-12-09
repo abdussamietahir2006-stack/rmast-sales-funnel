@@ -1,4 +1,4 @@
-import { Db, ObjectId } from "mongodb";
+import { Db, ObjectId } from "@/lib/db";
 import nodemailer from "nodemailer";
 import { Lead, logActivity } from "@/lib/pipeline";
 import { signValue } from "@/lib/signing";

@@ -1,4 +1,4 @@
-import { ObjectId } from "mongodb";
+import { ObjectId } from "@/lib/db";
 import { getDb } from "@/lib/db";
 import { logActivity } from "@/lib/pipeline";
 import { verifySignedValue } from "@/lib/signing";

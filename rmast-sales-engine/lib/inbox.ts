@@ -1,4 +1,4 @@
-import { Db } from "mongodb";
+import { Db } from "@/lib/db";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 

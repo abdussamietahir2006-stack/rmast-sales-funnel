@@ -1,5 +1,5 @@
 import { pbkdf2Sync, randomBytes, timingSafeEqual } from "crypto";
-import type { Db } from "mongodb";
+import type { Db } from "@/lib/db";
 import { getDb } from "@/lib/db";
 
 /**

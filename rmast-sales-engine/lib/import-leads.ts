@@ -1,4 +1,4 @@
-import { Db } from "mongodb";
+import { Db } from "@/lib/db";
 import * as XLSX from "xlsx";
 import { extractText } from "unpdf";
 import { callGeminiJson } from "@/lib/ai";

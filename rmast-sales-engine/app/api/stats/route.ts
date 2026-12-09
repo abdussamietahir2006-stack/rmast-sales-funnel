@@ -28,15 +28,10 @@ export async function GET() {
             db
                 .collection("appointments")
                 .countDocuments({ scheduledAt: { $gte: new Date().toISOString() } }),
-            leads
-                .aggregate([
-                    { $match: { growthScore: { $type: "number" } } },
-                    { $group: { _id: null, average: { $avg: "$growthScore" } } },
-                ])
-                .toArray(),
-            leads
-                .aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }])
-                .toArray(),
+            db.sql<{ average: number | null }[]>`
+                select avg("growthScore")::float8 as average from leads`,
+            db.sql<{ _id: string | null; count: number }[]>`
+                select "status" as "_id", count(*)::int as "count" from leads group by "status"`,
         ]);
 
         const closed = dealsWon + dealsLost;

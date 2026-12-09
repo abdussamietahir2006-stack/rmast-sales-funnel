@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ObjectId } from "mongodb";
+import { ObjectId } from "@/lib/db";
 import { getDb } from "@/lib/db";
 import { authorizeEngine, recordMeeting } from "@/lib/engine";
 

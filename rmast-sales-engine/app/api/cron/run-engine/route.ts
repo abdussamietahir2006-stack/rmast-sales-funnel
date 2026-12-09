@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Db } from "mongodb";
+import { Db } from "@/lib/db";
 import { getDb } from "@/lib/db";
 import { discoverLeads } from "@/lib/places";
 import {

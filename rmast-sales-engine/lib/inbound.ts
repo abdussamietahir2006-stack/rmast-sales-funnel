@@ -1,4 +1,4 @@
-import { Db, ObjectId } from "mongodb";
+import { Db, ObjectId } from "@/lib/db";
 import { callGeminiJson } from "@/lib/ai";
 import { Channel, suppressLead } from "@/lib/send";
 import { logActivity } from "@/lib/pipeline";

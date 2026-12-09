@@ -1,4 +1,4 @@
-import { Db, ObjectId } from "mongodb";
+import { Db, ObjectId } from "@/lib/db";
 import {
     Lead,
     analyzeLead,
@@ -311,13 +311,10 @@ export async function executeCopilotTool(
                     db.collection("messages").countDocuments({ direction: "inbound" }),
                     leads.countDocuments({ status: "Won" }),
                     leads.countDocuments({ status: "Lost" }),
-                    leads
-                        .aggregate([
-                            { $match: { growthScore: { $type: "number" } } },
-                            { $group: { _id: null, average: { $avg: "$growthScore" } } },
-                        ])
-                        .toArray(),
-                    leads.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+                    db.sql<{ average: number | null }[]>`
+                        select avg("growthScore")::float8 as average from leads`,
+                    db.sql<{ _id: string | null; count: number }[]>`
+                        select "status" as "_id", count(*)::int as "count" from leads group by "status"`,
                 ]);
             const closed = dealsWon + dealsLost;
             const stats = {
@@ -348,10 +345,8 @@ export async function executeCopilotTool(
 
         case "list_campaigns": {
             const campaigns = await db.collection("campaigns").find({}).toArray();
-            const counts = await db
-                .collection("leads")
-                .aggregate([{ $group: { _id: "$campaignId", count: { $sum: 1 } } }])
-                .toArray();
+            const counts = await db.sql<{ _id: string | null; count: number }[]>`
+                select "campaignId" as "_id", count(*)::int as "count" from leads group by "campaignId"`;
             const countByCampaign = new Map(counts.map((r) => [r._id, r.count]));
             const enriched = campaigns.map((c) => ({
                 name: c.name,

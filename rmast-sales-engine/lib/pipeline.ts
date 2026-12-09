@@ -1,4 +1,4 @@
-import { Db, ObjectId, WithId, Document } from "mongodb";
+import { Db, ObjectId, WithId, Document } from "@/lib/db";
 import {
     callGemini,
     callGeminiJson,

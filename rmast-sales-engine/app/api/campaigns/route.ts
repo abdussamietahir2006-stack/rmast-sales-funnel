@@ -17,17 +17,11 @@ export async function GET() {
 
         // One grouped count instead of a countDocuments per campaign — the old
         // version issued N sequential queries to render one page.
-        const counts = await db
-            .collection("leads")
-            .aggregate([
-                {
-                    $match: {
-                        campaignId: { $in: campaigns.map((c) => c._id.toString()) },
-                    },
-                },
-                { $group: { _id: "$campaignId", count: { $sum: 1 } } },
-            ])
-            .toArray();
+        const counts = await db.sql<{ _id: string; count: number }[]>`
+            select "campaignId" as "_id", count(*)::int as "count"
+            from leads
+            where "campaignId" = any(${campaigns.map((c) => c._id.toString())}::text[])
+            group by "campaignId"`;
 
         const countByCampaign = new Map(counts.map((row) => [row._id, row.count]));
 

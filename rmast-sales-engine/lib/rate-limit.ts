@@ -68,6 +68,10 @@ export async function checkRateLimit(
         !existing || now - existing.windowStartedAt > windowSeconds * 1000;
 
     if (windowExpired) {
+        // Postgres has no TTL index: sweep expired buckets here instead, so
+        // they don't pile up one per client IP. Indexed, and only runs when
+        // a new window starts.
+        await collection.deleteMany({ expiresAt: { $lt: new Date() } }).catch(() => {});
         await collection.updateOne(
             { _id: id },
             {

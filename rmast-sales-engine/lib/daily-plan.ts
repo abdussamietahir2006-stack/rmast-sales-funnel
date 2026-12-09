@@ -1,4 +1,4 @@
-import { Db } from "mongodb";
+import { Db } from "@/lib/db";
 
 /**
  * How many new leads to find each day.

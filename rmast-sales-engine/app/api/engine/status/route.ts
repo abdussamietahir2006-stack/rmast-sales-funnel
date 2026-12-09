@@ -24,13 +24,11 @@ export async function GET(request: Request) {
                 .find({ status: "Active" }, { projection: { name: 1, niche: 1, country: 1, locations: 1 } })
                 .sort({ _id: 1 })
                 .toArray(),
-            db
-                .collection("leads")
-                .aggregate<{ _id: string; count: number }>([
-                    { $match: { discoveredBy: "claude_search", createdAt: { $gte: dayStart } } },
-                    { $group: { _id: "$campaignId", count: { $sum: 1 } } },
-                ])
-                .toArray(),
+            db.sql<{ _id: string | null; count: number }[]>`
+                select "campaignId" as "_id", count(*)::int as "count"
+                from leads
+                where "discoveredBy" = 'claude_search' and "createdAt" >= ${dayStart}::timestamptz
+                group by "campaignId"`,
             db.collection("leads").countDocuments({
                 optedOut: { $ne: true },
                 activityVerdict: { $ne: "inactive" },

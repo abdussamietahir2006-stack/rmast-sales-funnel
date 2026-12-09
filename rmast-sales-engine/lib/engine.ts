@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "crypto";
-import { Db, ObjectId } from "mongodb";
+import { Db, ObjectId } from "@/lib/db";
 import { fetchBrandAssets } from "@/lib/brand-assets";
 import { insertImportedLeads, type ImportedLead } from "@/lib/import-leads";
 import { recordInboundMessage, type Sentiment } from "@/lib/inbound";
@@ -261,30 +261,27 @@ function asMessageId(value?: string): string | undefined {
  * retiring the lead.
  */
 export async function getEmailThreads(db: Db) {
-    const grouped = await db
+    // Every email message, oldest first, grouped into one thread per lead.
+    const emailMessages = await db
         .collection("messages")
-        .aggregate<{ _id: string; messages: ThreadMessage[] }>([
-            { $match: { channel: "email" } },
-            { $sort: { sentAt: 1 } },
+        .find(
+            { channel: "email" },
             {
-                $group: {
-                    _id: "$leadId",
-                    messages: {
-                        $push: {
-                            direction: "$direction",
-                            content: "$content",
-                            sentAt: "$sentAt",
-                            providerMessageId: "$providerMessageId",
-                            internetMessageId: "$internetMessageId",
-                            sentiment: "$sentiment",
-                            openCount: "$openCount",
-                            lastOpenedAt: "$lastOpenedAt",
-                        },
-                    },
+                sort: { sentAt: 1 },
+                projection: {
+                    _id: 0, leadId: 1, direction: 1, content: 1, sentAt: 1, providerMessageId: 1,
+                    internetMessageId: 1, sentiment: 1, openCount: 1, lastOpenedAt: 1,
                 },
-            },
-        ])
+            }
+        )
         .toArray();
+    const threadsByLead = new Map<string, ThreadMessage[]>();
+    for (const { leadId, ...message } of emailMessages) {
+        const key = String(leadId);
+        if (!threadsByLead.has(key)) threadsByLead.set(key, []);
+        threadsByLead.get(key)!.push(message as unknown as ThreadMessage);
+    }
+    const grouped = [...threadsByLead].map(([_id, messages]) => ({ _id, messages }));
 
     const leads = await getLeadsByIds(db, grouped.map((t) => t._id));
     const appointments = await db
