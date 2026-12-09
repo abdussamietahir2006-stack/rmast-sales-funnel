@@ -57,6 +57,7 @@ export default function LeadsPage() {
     const [message, setMessage] = useState("");
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [sendingId, setSendingId] = useState<string | null>(null);
+    const [confirm, setConfirm] = useState<{ kind: "email" | "delete"; lead: Lead } | null>(null);
 
     const [niche, setNiche] = useState("");
     const [country, setCountry] = useState("UAE");
@@ -88,7 +89,7 @@ export default function LeadsPage() {
 
     async function fetchLeads() {
         setLoading(true);
-        const res = await fetch("/api/leads");
+        const res = await fetch("/api/leads?view=list");
         const data = await res.json();
         setLeads(data.leads || []);
         setLoading(false);
@@ -222,8 +223,8 @@ export default function LeadsPage() {
     async function handleSendEmail(lead: Lead) {
         const content = lead.outreachMessages?.email;
         if (!content || !lead.email) return;
-        if (!window.confirm(`Send the drafted email to ${lead.companyName} (${lead.email})?`)) return;
 
+        setConfirm(null);
         setSendingId(lead._id);
         setMessage("");
         try {
@@ -238,24 +239,56 @@ export default function LeadsPage() {
                     ? `✓ Email sent to ${lead.companyName}.`
                     : `✕ Email to ${lead.companyName} not sent: ${data.error || "Something went wrong."}`
             );
-            if (res.ok) fetchLeads();
+            // The send moves a fresh lead to Contacted on the server; mirror
+            // that in place rather than reloading the whole list.
+            if (res.ok) {
+                setLeads((prev) =>
+                    prev.map((l) =>
+                        l._id === lead._id && NOT_YET_CONTACTED.includes(l.status)
+                            ? { ...l, status: "Contacted" }
+                            : l
+                    )
+                );
+            }
         } catch {
             setMessage("Could not reach the server.");
         }
         setSendingId(null);
     }
 
-    async function handleDelete(id: string, companyName: string) {
-        const confirmed = window.confirm(
-            `Delete "${companyName}"? This cannot be undone.`
-        );
-        if (!confirmed) return;
-
-        setDeletingId(id);
-        await fetch(`/api/leads/${id}`, { method: "DELETE" });
-        setDeletingId(null);
-        fetchLeads();
+    function askSendEmail(lead: Lead) {
+        setConfirm({ kind: "email", lead });
     }
+
+    function askDelete(lead: Lead) {
+        setConfirm({ kind: "delete", lead });
+    }
+
+    async function handleDelete(lead: Lead) {
+        setConfirm(null);
+        setDeletingId(lead._id);
+        try {
+            const res = await fetch(`/api/leads/${lead._id}`, { method: "DELETE" });
+            if (res.ok) {
+                setLeads((prev) => prev.filter((l) => l._id !== lead._id));
+            } else {
+                setMessage(`Could not delete ${lead.companyName}.`);
+            }
+        } catch {
+            setMessage("Could not reach the server.");
+        }
+        setDeletingId(null);
+    }
+
+    // Escape closes the dialog, like the browser one it replaces.
+    useEffect(() => {
+        if (!confirm) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setConfirm(null);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [confirm]);
 
     return (
         <div className="space-y-6">
@@ -682,7 +715,7 @@ export default function LeadsPage() {
                                                     : "";
                                         return (
                                             <button
-                                                onClick={() => handleSendEmail(lead)}
+                                                onClick={() => askSendEmail(lead)}
                                                 disabled={!!blocked || sendingId === lead._id}
                                                 title={blocked || `Send the drafted email to ${lead.email}`}
                                                 className="whitespace-nowrap rounded-lg bg-[#0D9488] px-3 py-1 text-xs font-semibold text-white transition-all duration-200 hover:bg-[#14B8A6] disabled:cursor-not-allowed disabled:opacity-40"
@@ -692,7 +725,7 @@ export default function LeadsPage() {
                                         );
                                     })()}
                                     <button
-                                        onClick={() => handleDelete(lead._id, lead.companyName)}
+                                        onClick={() => askDelete(lead)}
                                         disabled={deletingId === lead._id}
                                         className="rounded-lg border border-[#9F1239]/40 bg-[#9F1239]/10 px-3 py-1 text-xs font-semibold text-[#FB7185] transition-all duration-200 hover:bg-[#9F1239]/20 disabled:opacity-40"
                                     >
@@ -705,6 +738,81 @@ export default function LeadsPage() {
                     </tbody>
                 </table>
             </div>
+
+            {confirm && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+                    onClick={() => setConfirm(null)}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="confirm-title"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`w-full max-w-lg overflow-hidden rounded-2xl border bg-gradient-to-br from-[#0E1D1F] to-[#070C0E] shadow-[0_0_40px_rgba(20,184,166,0.15)] ${confirm.kind === "delete" ? "border-[#9F1239]/50" : "border-[#164E53]"
+                            }`}
+                    >
+                        <div className="flex items-start gap-4 p-6">
+                            <div
+                                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${confirm.kind === "delete"
+                                    ? "bg-[#9F1239]/15 text-[#FB7185]"
+                                    : "bg-[#0D9488]/15 text-[#2DD4BF]"
+                                    }`}
+                            >
+                                {confirm.kind === "delete" ? "🗑" : "✉"}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <h2 id="confirm-title" className="text-lg font-bold text-white">
+                                    {confirm.kind === "delete" ? "Delete this lead?" : "Send this email?"}
+                                </h2>
+                                {confirm.kind === "delete" ? (
+                                    <p className="mt-1 text-sm text-slate-400">
+                                        <span className="font-semibold text-slate-200">{confirm.lead.companyName}</span>{" "}
+                                        and everything recorded for it will be removed. This cannot be undone.
+                                    </p>
+                                ) : (
+                                    <>
+                                        <dl className="mt-3 space-y-1.5 text-sm">
+                                            <div className="flex gap-2">
+                                                <dt className="w-10 shrink-0 text-slate-500">To</dt>
+                                                <dd className="min-w-0 truncate font-semibold text-slate-100">
+                                                    {confirm.lead.companyName}{" "}
+                                                    <span className="font-normal text-[#2DD4BF]">&lt;{confirm.lead.email}&gt;</span>
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                        <div className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#132E32] bg-[#070C0E] p-3 text-xs leading-relaxed text-slate-300">
+                                            {confirm.lead.outreachMessages?.email}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex justify-end gap-2 border-t border-[#132E32] bg-[#070C0E]/60 px-6 py-4">
+                            <button
+                                onClick={() => setConfirm(null)}
+                                className="rounded-lg border border-[#132E32] px-4 py-2 text-sm font-semibold text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                autoFocus
+                                onClick={() =>
+                                    confirm.kind === "delete"
+                                        ? handleDelete(confirm.lead)
+                                        : handleSendEmail(confirm.lead)
+                                }
+                                className={`rounded-lg px-5 py-2 text-sm font-semibold text-white transition-all duration-200 ${confirm.kind === "delete"
+                                    ? "bg-[#BE123C] hover:bg-[#E11D48]"
+                                    : "bg-gradient-to-r from-[#0D9488] to-[#059669] shadow-[0_0_15px_rgba(20,184,166,0.3)] hover:from-[#14B8A6] hover:to-[#10B981]"
+                                    }`}
+                            >
+                                {confirm.kind === "delete" ? "Delete Lead" : "Send Email"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

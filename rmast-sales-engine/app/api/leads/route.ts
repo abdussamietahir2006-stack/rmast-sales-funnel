@@ -13,6 +13,24 @@ const VALID_STATUSES = [
     "Lost",
 ];
 
+// `?view=list` returns only what the Leads table shows. A full lead carries
+// its audit, analysis and every outreach draft; the table needs none of that
+// but the email draft, so the slim view is a fraction of the bytes.
+const LIST_PROJECTION = {
+    companyName: 1,
+    niche: 1,
+    market: 1,
+    location: 1,
+    website: 1,
+    email: 1,
+    status: 1,
+    activityVerdict: 1,
+    activityScore: 1,
+    optedOut: 1,
+    "outreachMessages.email": 1,
+    createdAt: 1,
+};
+
 const DEFAULT_LIMIT = 1000;
 const MAX_LIMIT = 5000;
 
@@ -46,7 +64,10 @@ export async function GET(request: Request) {
                     // `demoHtml` is a full generated landing page — tens of KB
                     // per lead. Nothing in the list views reads it, and
                     // shipping it made every page load scale with the demos.
-                    projection: { demoHtml: 0 },
+                    projection:
+                        searchParams.get("view") === "list"
+                            ? LIST_PROJECTION
+                            : { demoHtml: 0 },
                 })
                 .sort({ createdAt: -1 })
                 .skip(skip)
