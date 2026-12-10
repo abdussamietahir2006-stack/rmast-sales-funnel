@@ -61,7 +61,7 @@ export default function WhatsAppPage() {
                 </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#132E32] bg-[#091215] shadow-xl">
+            <div className="overflow-x-auto rounded-xl border border-[#132E32] bg-[#091215] shadow-xl">
                 <table className="w-full text-left text-sm">
                     <thead>
                         <tr className="border-b border-[#132E32] bg-[#070C0E] text-xs font-bold uppercase tracking-wider text-[#2DD4BF]">

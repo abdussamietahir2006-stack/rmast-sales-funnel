@@ -183,9 +183,9 @@ export default function CopilotWidget() {
     const suggestions = mode === "copilot" ? copilotSuggestions : assistantSuggestions;
 
     return (
-        <div className="fixed bottom-6 right-6 z-50 font-sans">
+        <div className="fixed bottom-4 right-4 z-30 font-sans sm:bottom-6 sm:right-6">
             {open && (
-                <div className="mb-4 flex h-[560px] w-96 flex-col overflow-hidden rounded-2xl border border-[#1E293B] bg-gradient-to-b from-[#0B1015] to-[#070C0E] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.7)] animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <div className="mb-4 flex h-[min(560px,calc(100dvh-7rem))] w-[calc(100vw-2rem)] max-w-96 flex-col overflow-hidden rounded-2xl border border-[#1E293B] bg-gradient-to-b from-[#0B1015] to-[#070C0E] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.7)] animate-in fade-in slide-in-from-bottom-4 duration-300">
                     {/* Header */}
                     <div className="flex items-center justify-between border-b border-[#132E32]/80 bg-[#091215] px-4 py-3.5">
                         <div className="flex items-center gap-2.5">

@@ -590,18 +590,18 @@ export default function LeadsPage() {
                 </div>
             )}
 
-            <div className="overflow-hidden rounded-xl border border-[#132E32] bg-[#091215] shadow-xl">
+            <div className="overflow-x-auto rounded-xl border border-[#132E32] bg-[#091215] shadow-xl">
                 <table className="w-full text-left text-sm">
                     <thead>
                         <tr className="border-b border-[#132E32] bg-[#070C0E] text-xs font-bold uppercase tracking-wider text-[#2DD4BF]">
-                            <th className="px-5 py-3.5">Company</th>
-                            <th className="px-5 py-3.5">Niche</th>
-                            <th className="px-5 py-3.5">Market</th>
-                            <th className="px-5 py-3.5">Location</th>
-                            <th className="px-5 py-3.5">Website</th>
-                            <th className="px-5 py-3.5">Status</th>
-                            <th className="px-5 py-3.5">Activity</th>
-                            <th className="px-5 py-3.5 text-right">Actions</th>
+                            <th className="px-3 py-3.5 sm:px-5">Company</th>
+                            <th className="hidden px-5 py-3.5 xl:table-cell">Niche</th>
+                            <th className="hidden px-5 py-3.5 lg:table-cell">Market</th>
+                            <th className="hidden px-5 py-3.5 md:table-cell">Location</th>
+                            <th className="hidden px-5 py-3.5 xl:table-cell">Website</th>
+                            <th className="px-3 py-3.5 sm:px-5">Status</th>
+                            <th className="hidden px-5 py-3.5 sm:table-cell">Activity</th>
+                            <th className="px-3 py-3.5 text-right sm:px-5">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-[#132E32]/60">
@@ -622,15 +622,20 @@ export default function LeadsPage() {
                         {leads.map((lead) => (
                             <tr key={lead._id} className="transition-colors duration-150 hover:bg-white/[0.03]">
                                 <td
-                                    className="cursor-pointer px-5 py-3.5 font-semibold text-white hover:text-[#2DD4BF] transition-colors"
+                                    className="cursor-pointer px-3 py-3.5 font-semibold text-white hover:text-[#2DD4BF] transition-colors sm:px-5"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
                                 >
                                     {lead.companyName}
+                                    {lead.location && (
+                                        <span className="mt-0.5 block text-xs font-normal text-slate-500 md:hidden">
+                                            {lead.location}
+                                        </span>
+                                    )}
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5 text-slate-300"
+                                    className="hidden cursor-pointer px-5 py-3.5 text-slate-300 xl:table-cell"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
@@ -638,7 +643,7 @@ export default function LeadsPage() {
                                     {lead.niche}
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5 text-slate-300"
+                                    className="hidden cursor-pointer px-5 py-3.5 text-slate-300 lg:table-cell"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
@@ -646,7 +651,7 @@ export default function LeadsPage() {
                                     {lead.market}
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5 text-slate-300"
+                                    className="hidden cursor-pointer px-5 py-3.5 text-slate-300 md:table-cell"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
@@ -654,7 +659,7 @@ export default function LeadsPage() {
                                     {lead.location}
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5 text-slate-400"
+                                    className="hidden cursor-pointer px-5 py-3.5 text-slate-400 xl:table-cell"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
@@ -662,17 +667,17 @@ export default function LeadsPage() {
                                     {lead.website || "—"}
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5"
+                                    className="cursor-pointer px-3 py-3.5 sm:px-5"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
                                 >
-                                    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getStatusBadgeClass(lead.status)}`}>
+                                    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold border ${getStatusBadgeClass(lead.status)}`}>
                                         {lead.status}
                                     </span>
                                 </td>
                                 <td
-                                    className="cursor-pointer px-5 py-3.5"
+                                    className="hidden cursor-pointer px-5 py-3.5 sm:table-cell"
                                     onClick={() =>
                                         (window.location.href = `/dashboard/leads/${lead._id}`)
                                     }
@@ -697,8 +702,8 @@ export default function LeadsPage() {
                                         <span className="text-xs text-slate-600">Not checked</span>
                                     )}
                                 </td>
-                                <td className="px-5 py-3.5 text-right">
-                                    <div className="flex items-center justify-end gap-2">
+                                <td className="px-3 py-3.5 text-right sm:px-5">
+                                    <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-end">
                                     {(() => {
                                         if (!NOT_YET_CONTACTED.includes(lead.status)) {
                                             return (
