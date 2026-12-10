@@ -1,16 +1,18 @@
 import { Db, ObjectId } from "@/lib/db";
-import nodemailer from "nodemailer";
 import { Lead, logActivity } from "@/lib/pipeline";
 import { signValue } from "@/lib/signing";
 import { publicAppUrl, withPublicLinks } from "@/lib/app-url";
+import { mailboxConfig, STOP_LINE, transportFor, type MailboxId } from "@/lib/mailboxes";
+import { enqueueEmail } from "@/lib/outbox";
 
 /**
  * Outbound message delivery.
  *
  * The messages route used to log a message, mark the lead Contacted, and send
- * nothing — the funnel had no exit. Email goes out through Resend and WhatsApp
- * through the Meta Cloud API, both gated behind their API keys so an
- * unconfigured deployment fails loudly rather than pretending to have sent.
+ * nothing — the funnel had no exit. Email goes out through two sender
+ * mailboxes in turn (Spacemail and Gmail, via the queue in lib/outbox.ts) and
+ * WhatsApp through the Meta Cloud API, both gated behind their credentials so
+ * an unconfigured deployment fails loudly rather than pretending to have sent.
  *
  * Cold outreach is regulated (GDPR/PECR in the EU and UK, CASL in Canada,
  * CAN-SPAM in the US). Two guards sit in front of every send:
@@ -31,6 +33,8 @@ export interface SendResult {
     providerMessageId?: string;
     /** True when the failure is configuration, not a transient error. */
     notConfigured?: boolean;
+    /** True when an email was queued to go out later, not sent yet. */
+    queued?: boolean;
 }
 
 function appUrl(): string {
@@ -83,10 +87,15 @@ export async function suppressLead(
         );
     }
 
+    // Nothing still waiting in the queue goes out either, from either mailbox.
+    await db.sql`
+        update outbox set "status" = 'cancelled', "lastError" = ${`Opted out (${reason})`}
+        where "leadId" = ${leadId} and "status" = 'queued'`;
+
     await logActivity(db, leadId, "opted_out", `Opted out of outreach (${reason})`);
 }
 
-// --- Email (Resend) -------------------------------------------------------
+// --- Email ------------------------------------------------------------------
 
 /** Splits a generated message into a subject line and body. */
 function splitSubject(content: string, companyName: string): {
@@ -110,10 +119,8 @@ function escapeHtml(value: string): string {
 
 export interface EmailOptions {
     /** Message-ID of an earlier email in the thread, so a follow-up shows up
-     *  as a reply to it in the recipient's inbox (Gmail sending only). */
+     *  as a reply to it in the recipient's inbox. */
     inReplyTo?: string;
-    /** The id this email will be stored under; embeds an open-tracking pixel. */
-    trackingId?: string;
 }
 
 /** A 1x1 image whose URL records that this email was opened. Signed, so
@@ -123,124 +130,71 @@ function trackingPixel(trackingId: string): string {
     return `<img src="${src}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;opacity:0">`;
 }
 
-/** Gmail sending is configured: the operator's own mailbox sends, and replies
- *  come straight back to it. */
-function gmailConfigured(): boolean {
-    return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+export interface ComposedEmail {
+    subject: string;
+    html: string;
+    text: string;
+    headers: Record<string, string>;
 }
 
-async function sendEmail(lead: Lead, content: string, options: EmailOptions = {}): Promise<SendResult> {
-    const useGmail = gmailConfigured();
-    const apiKey = process.env.EMAIL_API_KEY;
-    const from = process.env.EMAIL_FROM;
-
-    if (!useGmail && (!apiKey || !from)) {
-        return {
-            ok: false,
-            notConfigured: true,
-            message:
-                "Email sending is not set up yet. In Vercel, add GMAIL_USER and GMAIL_APP_PASSWORD under Settings > Environment Variables, then redeploy.",
-        };
-    }
-
-    if (!lead.email) {
-        return { ok: false, message: "This lead has no email address." };
-    }
-
-    const leadId = lead._id.toString();
+/**
+ * The email as it goes out: subject, HTML and plain text, each ending with
+ * the one-line STOP opt-out and the unsubscribe link. Pure, so it's testable.
+ */
+export function composeEmail(
+    content: string,
+    companyName: string,
+    opts: { optOutUrl: string; trackingPixelHtml?: string }
+): ComposedEmail {
     // Drafts written before deployment may still carry localhost links.
-    const { subject, body } = splitSubject(withPublicLinks(content), lead.companyName);
-    const optOut = unsubscribeUrl(leadId);
-
+    const { subject, body } = splitSubject(withPublicLinks(content), companyName);
     const html = `${body
         .split(/\n{2,}/)
         .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
         .join("\n")}
 <p style="font-size:12px;color:#6b7280;margin-top:24px">
-  Not interested? <a href="${optOut}">Unsubscribe</a> and we won't contact you again.
-</p>${options.trackingId ? `\n${trackingPixel(options.trackingId)}` : ""}`;
-    const text = `${body}\n\n---\nUnsubscribe: ${optOut}`;
-    const unsubscribeHeaders = {
-        // Required for bulk mail by Gmail and Yahoo, and the clearest
-        // opt-out signal under CAN-SPAM and PECR.
-        "List-Unsubscribe": `<${optOut}>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-    };
-
-    if (useGmail) {
-        return sendViaGmail(lead.email, subject, html, text, unsubscribeHeaders, options);
-    }
-
-    const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            from,
-            to: [lead.email],
-            // Lets replies land in an inbox the operator (and the engine) reads,
-            // when the sending address itself has no mailbox behind it.
-            ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
-            subject,
-            html,
-            text,
-            headers: unsubscribeHeaders,
-        }),
-        signal: AbortSignal.timeout(20_000),
-    });
-
-    if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        return { ok: false, message: `Email provider rejected the send: ${res.status} ${detail}` };
-    }
-
-    const data = await res.json().catch(() => ({}));
+  ${escapeHtml(STOP_LINE)} Or <a href="${opts.optOutUrl}">unsubscribe here</a>.
+</p>${opts.trackingPixelHtml ? `\n${opts.trackingPixelHtml}` : ""}`;
+    const text = `${body}\n\n${STOP_LINE}\nUnsubscribe: ${opts.optOutUrl}`;
     return {
-        ok: true,
-        message: `Email sent to ${lead.email}`,
-        providerMessageId: data?.id,
+        subject,
+        html,
+        text,
+        headers: {
+            // Required for bulk mail by Gmail and Yahoo, and the clearest
+            // opt-out signal under CAN-SPAM and PECR.
+            "List-Unsubscribe": `<${opts.optOutUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
     };
 }
 
-/**
- * Sends through the operator's Gmail account over SMTP, using a Google App
- * Password (never the account password). The email appears in their Gmail
- * Sent folder, replies arrive in their inbox, and the returned Message-ID
- * lets follow-ups thread under the original.
- */
-async function sendViaGmail(
-    to: string,
-    subject: string,
-    html: string,
-    text: string,
-    headers: Record<string, string>,
-    options: EmailOptions
-): Promise<SendResult> {
-    const user = process.env.GMAIL_USER!;
-    const transport = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        auth: { user, pass: process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, "") },
+/** The outreach email for one lead, with its open-tracking pixel. */
+export function composeLeadEmail(lead: Lead, content: string, trackingId: string): ComposedEmail {
+    return composeEmail(content, lead.companyName, {
+        optOutUrl: unsubscribeUrl(lead._id.toString()),
+        trackingPixelHtml: trackingPixel(trackingId),
     });
+}
 
+/**
+ * A website notification (a booked call, ...) to the operator. Always to
+ * info@rmaststudio.com (NOTIFY_TO) and always from mailbox A (Spacemail):
+ * only outreach rotates. Never throws; a failed notice is logged.
+ */
+export async function sendNotification(subject: string, text: string): Promise<boolean> {
+    const sender = mailboxConfig("A");
+    if (!sender) {
+        console.warn("[notify] Spacemail (SMTP_*) is not configured; notification not sent:", subject);
+        return false;
+    }
+    const to = process.env.NOTIFY_TO?.trim() || "info@rmaststudio.com";
     try {
-        const info = await transport.sendMail({
-            from: { name: process.env.EMAIL_FROM_NAME || "RMAST STUDIO", address: user },
-            to,
-            subject,
-            html,
-            text,
-            headers,
-            ...(options.inReplyTo ? { inReplyTo: options.inReplyTo, references: [options.inReplyTo] } : {}),
-        });
-        return { ok: true, message: `Email sent to ${to}`, providerMessageId: info.messageId };
+        await transportFor(sender).sendMail({ from: sender.from, to, subject, text });
+        return true;
     } catch (error) {
-        return { ok: false, message: `Gmail rejected the send: ${String(error)}` };
-    } finally {
-        transport.close();
+        console.error(`[notify] Spacemail (${sender.from.address}) could not send "${subject}":`, error);
+        return false;
     }
 }
 
@@ -307,52 +261,29 @@ async function sendWhatsApp(lead: Lead, content: string): Promise<SendResult> {
 // --- Entry point ----------------------------------------------------------
 
 /**
- * Delivers one message and records it.
- *
- * `instagram`, `facebook` and `linkedin` have no unattended-send API for cold
- * outreach, so those are recorded as sent-by-hand rather than dispatched.
+ * Records a message that went out: the message itself, the lead moving to
+ * Contacted, and the activity entry. Used for every channel; email calls it
+ * from the queue once the send has actually happened.
  */
-export async function sendMessage(
+export async function recordOutbound(
     db: Db,
     lead: Lead,
     channel: Channel,
     content: string,
-    emailOptions: EmailOptions = {}
-): Promise<SendResult> {
+    sent: { messageObjectId?: ObjectId; providerMessageId?: string; mailbox?: MailboxId }
+): Promise<void> {
     const leadId = lead._id.toString();
-
-    if (await isSuppressed(db, lead)) {
-        return {
-            ok: false,
-            message: "This lead has opted out of contact and cannot be messaged.",
-        };
-    }
-
-    let result: SendResult;
-    const messageObjectId = new ObjectId();
-
-    if (channel === "email") {
-        result = await sendEmail(lead, content, { ...emailOptions, trackingId: messageObjectId.toString() });
-    } else if (channel === "whatsapp") {
-        result = await sendWhatsApp(lead, content);
-    } else {
-        result = {
-            ok: true,
-            message: `Logged as manually sent on ${channel}.`,
-        };
-    }
-
-    if (!result.ok) return result;
 
     await db.collection("messages").insertOne({
         // Chosen before sending, so the email's tracking pixel points at it.
-        _id: messageObjectId,
+        _id: sent.messageObjectId || new ObjectId(),
         leadId,
         channel,
         direction: "outbound",
         content,
-        providerMessageId: result.providerMessageId,
+        providerMessageId: sent.providerMessageId,
         deliveredVia: AUTO_SEND_CHANNELS.includes(channel as never) ? "api" : "manual",
+        ...(sent.mailbox ? { mailbox: sent.mailbox } : {}),
         sentAt: new Date().toISOString(),
     });
 
@@ -369,6 +300,41 @@ export async function sendMessage(
     }
 
     await logActivity(db, leadId, "contacted", `Contacted via ${channel}`);
+}
 
+/**
+ * Delivers one message and records it.
+ *
+ * Email joins the outreach queue (sent right away when it's free, otherwise
+ * within minutes, from the lead's mailbox). `instagram`, `facebook` and
+ * `linkedin` have no unattended-send API for cold outreach, so those are
+ * recorded as sent-by-hand rather than dispatched.
+ */
+export async function sendMessage(
+    db: Db,
+    lead: Lead,
+    channel: Channel,
+    content: string,
+    emailOptions: EmailOptions = {}
+): Promise<SendResult> {
+    if (await isSuppressed(db, lead)) {
+        return {
+            ok: false,
+            message: "This lead has opted out of contact and cannot be messaged.",
+        };
+    }
+
+    if (channel === "email") {
+        return enqueueEmail(db, lead, content, emailOptions);
+    }
+
+    const result: SendResult =
+        channel === "whatsapp"
+            ? await sendWhatsApp(lead, content)
+            : { ok: true, message: `Logged as manually sent on ${channel}.` };
+
+    if (!result.ok) return result;
+
+    await recordOutbound(db, lead, channel, content, { providerMessageId: result.providerMessageId });
     return result;
 }

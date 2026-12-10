@@ -23,6 +23,7 @@ const LIST_PROJECTION = {
     location: 1,
     website: 1,
     email: 1,
+    emailQueuedAt: 1,
     status: 1,
     activityVerdict: 1,
     activityScore: 1,

@@ -1,6 +1,7 @@
 import { Db } from "@/lib/db";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
+import { configuredMailboxes, type MailboxConfig, type MailboxId } from "@/lib/mailboxes";
 
 /**
  * Reads the operator's Gmail inbox over IMAP with the same App Password used
@@ -17,6 +18,8 @@ import { simpleParser } from "mailparser";
 export type InboxKind = "reply" | "booking" | "bounce";
 
 export interface InboxMessage {
+    /** Which sender mailbox it arrived in. */
+    mailbox: MailboxId;
     kind: InboxKind;
     /** The lead it belongs to, when the sender or bounce matches one. */
     leadId: string | null;
@@ -34,8 +37,9 @@ const MAX_TEXT = 4000;
 const CALENDAR_SENDERS = /calendar-notification@google\.com|noreply@google\.com/i;
 const BOUNCE_SENDERS = /mailer-daemon|postmaster/i;
 
+/** At least one sender mailbox can be read (Spacemail, Gmail or both). */
 export function inboxConfigured(): boolean {
-    return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+    return configuredMailboxes().length > 0;
 }
 
 /** Drops the quoted thread under a reply ("On ... wrote:", "> " lines, Gmail's
@@ -54,18 +58,46 @@ function newTextOnly(text: string): string {
 }
 
 /**
- * Inbox messages from the last `days` days that the engine needs.
- * `leadEmails` maps a lowercased address to its lead.
+ * Inbox messages from the last `days` days that the engine needs, from both
+ * sender mailboxes: outreach rotates between them, so replies arrive in
+ * either. `leadEmails` maps a lowercased address to its lead. A mailbox that
+ * can't be read is reported in `errors` while the other is still read.
  */
 export async function readInbox(
     leadEmails: Map<string, { id: string; companyName: string }>,
     days: number
+): Promise<{ messages: InboxMessage[]; errors: string[] }> {
+    const seen = new Set<string>();
+    const messages: InboxMessage[] = [];
+    const errors: string[] = [];
+    for (const mailbox of configuredMailboxes()) {
+        try {
+            for (const m of await readMailbox(mailbox, leadEmails, days)) {
+                if (seen.has(m.messageId)) continue;
+                seen.add(m.messageId);
+                messages.push(m);
+            }
+        } catch (error) {
+            console.error(`[inbox] ${mailbox.label} (${mailbox.from.address}) could not be read:`, error);
+            errors.push(`${mailbox.label} (${mailbox.from.address}): ${String(error)}`);
+        }
+    }
+    if (messages.length === 0 && errors.length > 0 && errors.length === configuredMailboxes().length) {
+        throw new Error(errors.join("; "));
+    }
+    return { messages: messages.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)), errors };
+}
+
+async function readMailbox(
+    mailbox: MailboxConfig,
+    leadEmails: Map<string, { id: string; companyName: string }>,
+    days: number
 ): Promise<InboxMessage[]> {
     const client = new ImapFlow({
-        host: "imap.gmail.com",
-        port: 993,
+        host: mailbox.imap.host,
+        port: mailbox.imap.port,
         secure: true,
-        auth: { user: process.env.GMAIL_USER!, pass: process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, "") },
+        auth: { user: mailbox.smtp.user, pass: mailbox.smtp.pass },
         logger: false,
     });
 
@@ -106,6 +138,7 @@ export async function readInbox(
                 if (item.kind === "bounce" && !lead) continue;
 
                 results.push({
+                    mailbox: mailbox.id,
                     kind: item.kind,
                     leadId: lead?.id || null,
                     companyName: lead?.companyName || null,
@@ -123,7 +156,7 @@ export async function readInbox(
         await client.logout().catch(() => undefined);
     }
 
-    return results.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+    return results;
 }
 
 /** Every address the engine has emailed, mapped to its lead. */

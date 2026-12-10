@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { logActivity } from "@/lib/pipeline";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { sendNotification } from "@/lib/send";
+import { publicAppUrl } from "@/lib/app-url";
 
 const SERVICES = [
     "Website Development",
@@ -108,6 +110,26 @@ export async function POST(
             leadId,
             "call_booked",
             `Strategy call booked for ${when.toISOString()}`
+        );
+
+        // Website notification: to info@rmaststudio.com, from Spacemail. A
+        // failed notice is logged and never fails the booking.
+        await sendNotification(
+            `New call booked: ${lead.companyName}`,
+            [
+                `${lead.companyName} booked a strategy call from their audit page.`,
+                "",
+                `When: ${when.toISOString()} (UTC)`,
+                serviceInterest ? `Interested in: ${serviceInterest}` : "",
+                clean(body.budget) ? `Budget: ${clean(body.budget)}` : "",
+                clean(body.timeline) ? `Timeline: ${clean(body.timeline)}` : "",
+                lead.email ? `Email: ${lead.email}` : "",
+                lead.phone ? `Phone: ${lead.phone}` : "",
+                "",
+                `Lead: ${publicAppUrl()}/dashboard/leads/${leadId}`,
+            ]
+                .filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== ""))
+                .join("\n")
         );
 
         return NextResponse.json({ success: true });

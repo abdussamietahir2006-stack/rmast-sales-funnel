@@ -65,7 +65,7 @@ export async function POST(
             );
         }
 
-        return NextResponse.json({ success: true, message: result.message });
+        return NextResponse.json({ success: true, queued: Boolean(result.queued), message: result.message });
     } catch (error) {
         console.error("[leads/messages POST]", error);
         return NextResponse.json({ error: "Could not send message" }, { status: 500 });

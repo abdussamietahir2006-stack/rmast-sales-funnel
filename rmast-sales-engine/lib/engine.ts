@@ -4,6 +4,7 @@ import { fetchBrandAssets } from "@/lib/brand-assets";
 import { insertImportedLeads, type ImportedLead } from "@/lib/import-leads";
 import { recordInboundMessage, type Sentiment } from "@/lib/inbound";
 import { sendMessage } from "@/lib/send";
+import { leadsWithQueuedEmail } from "@/lib/outbox";
 import {
     AUDIT_AREAS,
     OUTREACH_CHANNELS,
@@ -333,6 +334,8 @@ export async function getEmailThreads(db: Db) {
         .find({ leadId: { $in: grouped.map((t) => t._id) }, status: "Scheduled" })
         .toArray();
     const meetingByLead = new Map(appointments.map((a) => [String(a.leadId), a.scheduledAt as string]));
+    // An email already waiting in the send queue: nothing else is due until it goes.
+    const queued = await leadsWithQueuedEmail(db);
     const now = Date.now();
 
     return grouped
@@ -367,7 +370,8 @@ export async function getEmailThreads(db: Db) {
                 ? (now - Date.parse(latestOurs.firstOpenedAt)) / HOUR_MS
                 : null;
 
-            const canFollowUp = !replied && !optedOut && followUpsSent < MAX_FOLLOW_UPS;
+            const queuedEmail = queued.has(thread._id);
+            const canFollowUp = !replied && !optedOut && !queuedEmail && followUpsSent < MAX_FOLLOW_UPS;
             const regularFollowUp = daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS;
             // Opened our latest email but didn't answer: follow up a day later
             // rather than waiting out the full interval.
@@ -398,8 +402,10 @@ export async function getEmailThreads(db: Db) {
                 lastMessageFrom: last.direction === "inbound" ? "lead" : "us",
                 daysSinceLastMessage,
                 followUpsSent,
+                // An email to them is waiting in the send queue (2-5 min spacing, daily caps).
+                queuedEmail,
                 // Their reply is the latest message and nothing has answered it.
-                needsReply: replied && !optedOut && last.direction === "inbound",
+                needsReply: replied && !optedOut && !queuedEmail && last.direction === "inbound",
                 engagement: {
                     track,
                     opens,
@@ -421,12 +427,13 @@ export async function getEmailThreads(db: Db) {
                 nudgeDue:
                     replied &&
                     !optedOut &&
+                    !queuedEmail &&
                     !meetingAt &&
                     last.direction === "outbound" &&
                     unansweredOurs <= MAX_CONVERSATION_NUDGES &&
                     daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS,
                 retireDue:
-                    !replied && followUpsSent >= MAX_FOLLOW_UPS && daysSinceLastMessage >= RETIRE_AFTER_DAYS,
+                    !replied && !queuedEmail && followUpsSent >= MAX_FOLLOW_UPS && daysSinceLastMessage >= RETIRE_AFTER_DAYS,
                 // The latest Message-ID in the thread, so whatever we send next
                 // threads under it in their inbox.
                 replyToMessageId:
@@ -502,7 +509,9 @@ export async function sendFollowUp(db: Db, id: string, content: unknown) {
         return {
             ok: false,
             message:
-                thread?.replied
+                thread?.queuedEmail
+                    ? "Not sent: an email to this lead is already waiting in the send queue."
+                    : thread?.replied
                     ? "Not sent: the lead has replied, so answer them with send-reply instead."
                     : thread && thread.followUpsSent >= MAX_FOLLOW_UPS
                         ? "Not sent: all follow-ups are used; retire this lead."

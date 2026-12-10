@@ -13,7 +13,10 @@ export const maxDuration = 60;
 export async function GET(request: Request) {
     if (!authorizeEngine(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (!inboxConfigured()) {
-        return NextResponse.json({ error: "Inbox reading needs GMAIL_USER and GMAIL_APP_PASSWORD." }, { status: 501 });
+        return NextResponse.json(
+            { error: "Inbox reading needs the Spacemail (SMTP_*) or Gmail (GMAIL_*) mailbox settings." },
+            { status: 501 }
+        );
     }
     try {
         const days = Math.min(60, Math.max(1, Number(new URL(request.url).searchParams.get("days")) || 14));
@@ -21,10 +24,12 @@ export async function GET(request: Request) {
         const addresses = await emailedLeadAddresses(db);
         if (addresses.size === 0) return NextResponse.json({ messages: [] });
 
-        const messages = await readInbox(addresses, days);
+        // Both sender mailboxes; one that can't be read is reported, not fatal.
+        const { messages, errors } = await readInbox(addresses, days);
         const recorded = await alreadyRecorded(db, messages.map((m) => m.messageId));
         return NextResponse.json({
             messages: messages.map((m) => ({ ...m, recorded: recorded.has(m.messageId) })),
+            ...(errors.length ? { mailboxErrors: errors } : {}),
         });
     } catch (error) {
         console.error("[engine/inbox]", error);

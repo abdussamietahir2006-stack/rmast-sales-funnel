@@ -1,0 +1,32 @@
+# Drains the outreach send queue: every 5 minutes it asks the app to send the
+# emails that are due (one at a time, 2-5 minutes apart, rotating mailboxes).
+# Needs two repository secrets: APP_URL (the deployed https URL, no trailing
+# slash) and CRON_SECRET (the same value as in Vercel).
+name: Send queue
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: send-queue
+  cancel-in-progress: false
+
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Send due outreach emails
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL or CRON_SECRET secret is missing; nothing to do."
+            exit 0
+          fi
+          curl -fsS --max-time 320 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/outbox"

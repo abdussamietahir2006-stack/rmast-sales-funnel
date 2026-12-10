@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import MailboxStatus from "@/components/MailboxStatus";
 
 /** Mirrors MAX_FOLLOW_UPS in lib/engine.ts (server-only, so not imported). */
 const MAX_FOLLOW_UPS = 4;
@@ -127,6 +128,8 @@ export default function EmailPage() {
                     <p className="mt-2 tabular-nums text-3xl font-black text-[#FBBF24]">{followUpsSent}</p>
                 </div>
             </div>
+
+            <MailboxStatus />
 
             <div className="overflow-x-auto rounded-xl border border-[#132E32] bg-[#091215] shadow-xl">
                 <table className="w-full text-left text-sm">

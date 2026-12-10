@@ -1,6 +1,7 @@
 "use client";
 import CopilotWidget from "@/components/CopilotWidget";
 import DailyLeadsPrompt from "@/components/DailyLeadsPrompt";
+import { MailboxAlert } from "@/components/MailboxStatus";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -180,7 +181,10 @@ export default function DashboardLayout({
                     )}
                 </nav>
             </aside>
-            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#070C0E] p-4 sm:p-6 lg:p-8">{children}</main>
+            <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#070C0E] p-4 sm:p-6 lg:p-8">
+                <MailboxAlert />
+                {children}
+            </main>
             <CopilotWidget />
         </div>
     );

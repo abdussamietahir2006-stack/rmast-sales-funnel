@@ -1,6 +1,7 @@
 import { Db, ObjectId } from "@/lib/db";
 import { callGeminiJson } from "@/lib/ai";
 import { Channel, suppressLead } from "@/lib/send";
+import { isStopReply } from "@/lib/mailboxes";
 import { logActivity } from "@/lib/pipeline";
 
 /**
@@ -121,8 +122,11 @@ export async function recordInboundMessage(
     }
 
     const leadId = lead._id.toString();
-    const sentiment =
-        message.sentiment && SENTIMENTS.includes(message.sentiment)
+    // "STOP" is an opt-out whatever else the message says.
+    const stop = isStopReply(content);
+    const sentiment = stop
+        ? "Not Interested"
+        : message.sentiment && SENTIMENTS.includes(message.sentiment)
             ? message.sentiment
             : await classifySentiment(content);
 
@@ -154,8 +158,9 @@ export async function recordInboundMessage(
 
     // A clear decline is an opt-out. Honouring it automatically is both the
     // decent thing and what PECR/CASL/CAN-SPAM expect.
+    // Suppression covers both sender mailboxes and cancels anything queued.
     if (sentiment === "Not Interested") {
-        await suppressLead(db, leadId, lead.email, "replied not interested");
+        await suppressLead(db, leadId, lead.email, stop ? "replied STOP" : "replied not interested");
     }
 
     return { recorded: true };

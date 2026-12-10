@@ -16,6 +16,8 @@ interface Lead {
     activityScore?: number;
     optedOut?: boolean;
     outreachMessages?: { email?: string };
+    /** Set while the lead's email waits in the send queue. */
+    emailQueuedAt?: string;
     createdAt: string;
 }
 
@@ -235,18 +237,25 @@ export default function LeadsPage() {
             });
             const data = await res.json().catch(() => ({}));
             setMessage(
-                res.ok
-                    ? `✓ Email sent to ${lead.companyName}.`
-                    : `✕ Email to ${lead.companyName} not sent: ${data.error || "Something went wrong."}`
+                !res.ok
+                    ? `✕ Email to ${lead.companyName} not sent: ${data.error || "Something went wrong."}`
+                    : data.queued
+                        ? `⏳ ${data.message || `Email to ${lead.companyName} queued.`}`
+                        : `✓ Email sent to ${lead.companyName}.`
             );
-            // The send moves a fresh lead to Contacted on the server; mirror
-            // that in place rather than reloading the whole list.
+            // A send moves a fresh lead to Contacted on the server; a queued
+            // email shows as queued until it goes. Mirror either in place
+            // rather than reloading the whole list.
             if (res.ok) {
                 setLeads((prev) =>
                     prev.map((l) =>
-                        l._id === lead._id && NOT_YET_CONTACTED.includes(l.status)
-                            ? { ...l, status: "Contacted" }
-                            : l
+                        l._id !== lead._id
+                            ? l
+                            : data.queued
+                                ? { ...l, emailQueuedAt: new Date().toISOString() }
+                                : NOT_YET_CONTACTED.includes(l.status)
+                                    ? { ...l, status: "Contacted" }
+                                    : l
                     )
                 );
             }
@@ -708,6 +717,16 @@ export default function LeadsPage() {
                                         if (!NOT_YET_CONTACTED.includes(lead.status)) {
                                             return (
                                                 <span className="whitespace-nowrap text-xs font-semibold text-[#2DD4BF]">✓ Contacted</span>
+                                            );
+                                        }
+                                        if (lead.emailQueuedAt) {
+                                            return (
+                                                <span
+                                                    className="whitespace-nowrap text-xs font-semibold text-[#FBBF24]"
+                                                    title="Waiting in the send queue: outreach goes out one every 2-5 minutes"
+                                                >
+                                                    ⏳ Queued
+                                                </span>
                                             );
                                         }
                                         const draft = lead.outreachMessages?.email;
