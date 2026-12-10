@@ -1,6 +1,6 @@
 ---
 name: run-sales-engine
-description: Run the RMAST sales funnel with Claude as the AI. Inbox mode - read replies in rmaststudio@gmail.com (via the engine inbox command), answer leads who replied and book meetings, send due follow-ups (every 3 days, max 4) and remove leads that never replied. Leads mode - find today's lead target (set by the operator, split across active campaigns) of small struggling brokerages and solo realtors, verify each is active, research owner and all three socials, then write audit, five-page demo and outreach drafts. Use for the scheduled runs or when asked to run the sales engine, check replies, or get leads. First contact is always the operator's.
+description: Run the RMAST sales funnel with Claude as the AI. Inbox mode - read replies in rmaststudio@gmail.com (via the engine inbox command), answer leads who replied and book meetings, send due follow-ups (every 3 days, max 4) and remove leads that never replied. Leads mode - find today's lead target (set by the operator, split across active campaigns) of small struggling brokerages and solo realtors, verify each is active, research owner and all three socials, then write audit, a demo of the fix for their sharpest pain point, and pain-first outreach drafts. Use for the scheduled runs or when asked to run the sales engine, check replies, or get leads. First contact is always the operator's.
 ---
 
 # Run the sales engine
@@ -462,10 +462,62 @@ only the five services, and only where they address a finding.
 
 ### demo
 
-A brief for a five-page site: Home, About, Services, a fourth page that fits
-the niche (e.g. "Listings" for real estate, "Menu" for a restaurant,
-"Projects" for a builder), and Contact. The app renders it with their real
-logo and photos.
+**The demo shows the fix for the pain the email opens with**, not a generic
+website. Write the outreach opener first in your head, then build the demo
+that answers it: the lead clicks "Live Demo" and sees *their* problem solved.
+
+Default: a **pain demo** (`"kind": "pain"`), one page the app renders with
+their real logo, colors and photos:
+
+```json
+"demo": {
+  "kind": "pain",
+  "demoDescription": "2-3 sentences for the internal dashboard",
+  "painHeadline": "the same pain as the email opener, under 14 words",
+  "painDetail": "1-2 sentences of specifics from the audit",
+  "cost": "what it's costing them, plainly (who wins the clients instead)",
+  "colorPalette": { "primary": "#hex", "secondary": "#hex", "accent": "#hex", "background": "#hex", "text": "#hex" },
+  "headingFont": "Google Font name", "bodyFont": "Google Font name",
+  "blocks": [ 2-4 blocks from the list below ],
+  "plan": [{ "title": "...", "text": "1 sentence" }],
+  "ctaHeadline": "...", "ctaText": "1 line ending in: reply to our email"
+}
+```
+
+Pick the 2-4 blocks that show *this* fix best; any combination:
+
+| `type` | Shows | Fields |
+|---|---|---|
+| `beforeAfter` | What they look like today vs. after | `title`, `caption`, `before: {label, points[]}`, `after: {label, points[]}` (3-5 points each) |
+| `phone` | A customer's message answered and booked instantly (slow replies, no contact form, missed calls) | `title`, `caption`, `contactName`, `messages: [{from: "customer"\|"business", text, time}]` (4-6) |
+| `instagram` | Their profile rebuilt (dead or weak socials) | `title`, `caption`, `handle`, `bio`, `posts: [{headline, caption}]` (6 or 9) |
+| `search` | The results a buyer sees for a local search, with them where they should be (competitors outrank them) | `title`, `caption`, `query`, `results: [{title, url, snippet, highlight}]` (3-5; `highlight: true` on theirs) |
+| `browser` | A website hero (only when the pain IS the website: broken, outdated, not mobile) | `title`, `caption`, `url`, `headline`, `subheadline`, `cta`, `features[]` |
+| `calendar` | Their next two weeks of posts (no posting rhythm) | `title`, `caption`, `items: [{day, channel, post}]` (4-10) |
+| `metrics` | Hard numbers from the audit (days since last post, review count vs. competitor) | `title`, `caption`, `items: [{label, value, note}]` (2-4) |
+| `checklist` | The specific fixes, itemized | `title`, `caption`, `items: [{title, text}]` (3-6) |
+
+Pain demo rules:
+
+- `painHeadline` is the same pain as the email's first line, so the demo
+  picks up exactly where the email left off.
+- Blocks fix *that* pain: a dead Instagram gets `instagram` + `calendar`; a
+  buried phone number or no contact form gets `phone` + `beforeAfter`;
+  competitors outranking them gets `search` + `checklist`. Open with
+  `beforeAfter` or `metrics` when the contrast is stark.
+- Real facts only. `metrics` values, `search` results and competitor names
+  must come from the research and audit. Mock-up content (posts, chat
+  messages) must be things they'd plausibly post or say: their real
+  listings, area and services, never invented prices, awards or reviews.
+- `plan`: 3 steps, each one of RMAST's five services applied to this pain.
+- Colors as below (their brand colors first); a light background.
+
+**Website demo** (no `kind`), only when the pain *is* their website (no site,
+broken, badly outdated, unusable on a phone) and a full site is the fix that
+lands best. A brief for a five-page site: Home, About, Services, a fourth page
+that fits the niche (e.g. "Listings" for real estate, "Menu" for a
+restaurant, "Projects" for a builder), and Contact. The app renders it with
+their real logo and photos.
 
 ```json
 "demo": {
@@ -508,14 +560,47 @@ logo and photos.
 
 One message per channel, from RMAST STUDIO:
 
-- The `email` draft starts with its own subject line: `Subject: <specific, under 8 words>` then a blank line, e.g. `Subject: A few quick wins for Matel Realtors' website`.
+**Open with their pain, not with us.** The first sentence after the
+greeting names one specific, verifiable problem in *their* business that is
+costing them clients right now, said plainly enough that it stings a little
+and they want to answer. Pick the sharpest finding from the audit and make it
+personal to them:
+
+- "Maria, if a buyer Googles 'Tahoe City homes' tonight, they find three
+  agents before you, and your site still lists a home that sold in March."
+- "Your last Instagram post was 7 months ago; to a seller choosing an agent,
+  that reads like you've stopped working."
+- "Someone tapping your website on a phone can't find your number without
+  pinch-zooming. That's most of your buyers."
+
+Rules for that opener:
+
+- **Never open with a pitch, a compliment, an offer or "quick wins"**
+  ("A few quick wins", "I help agents...", "I came across your website",
+  "I hope you're well", "Love your listings"). The pain point is the first
+  thing they read after their name.
+- Concrete and true: a real detail from the audit (a date, a count, a
+  specific page, a named competitor who outranks them). Never invent or
+  exaggerate a fact.
+- Sharp, not insulting: point at the problem and what it costs them
+  (missed calls, lost listings, buyers choosing someone else), never at
+  their competence or character. No mockery, no "your site is terrible".
+
+Then:
+
+- The `email` draft starts with its own subject line: `Subject: <specific,
+  under 8 words>` then a blank line. The subject is the pain too, personal
+  and specific, e.g. `Subject: Buyers find 3 agents before you` or
+  `Subject: Maria, your sold listing is still up`. Never "quick wins",
+  "ideas for", "partnership" or "improve your website".
 - Address the owner by first name when you found it ("Hi Maria,").
-- 2-4 sentences, friendly, low-pressure, suited to the channel (email may open
-  with a greeting; WhatsApp and DMs are shorter and more casual).
-- Reference at least one concrete finding about this business. Optionally one
-  competitor's advantage as a light nudge, never a harsh callout.
-- Mention in one short sentence that a personalized growth report and demo
-  site are ready. **Never write a URL or placeholder link**: the app appends
+- 3-4 sentences in all: the pain (1), what it's costing them or who is
+  winning instead (1), that you've already mocked up the fix (1), and a
+  question they can answer in one line, e.g. "Is this something you're
+  already working on?" or "Want me to walk you through it in 10 minutes?".
+- WhatsApp and DMs: the same pain-first opener, shorter and more casual.
+- Mention in one short sentence that you've mocked up the fix for exactly
+  this problem (the demo) and a growth report. **Never write a URL or placeholder link**: the app appends
   the real audit and demo links to each message automatically.
 - No generic filler ("grow your business", "unlock your potential", etc.).
   Only RMAST's five services.

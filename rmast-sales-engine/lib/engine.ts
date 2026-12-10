@@ -64,20 +64,20 @@ function missingSteps(lead: Record<string, unknown>): Step[] {
     return STEPS.filter((step) => !done[step]);
 }
 
-/** Leads with unfinished pipeline work, oldest first. Skips leads that opted
- *  out, were judged inactive, or are already closed. */
+/** Leads with unfinished pipeline work. Skips leads that opted out, were
+ *  judged inactive, or are already closed. */
+export const PENDING_WORK = {
+    optedOut: { $ne: true },
+    activityVerdict: { $ne: "inactive" },
+    status: { $nin: ["Won", "Lost"] },
+    $or: [{ outreachGeneratedAt: { $exists: false } }, { auditReport: { $exists: false } }],
+};
+
+/** Leads with pipeline work left, oldest first. */
 export async function getQueue(db: Db, limit: number) {
     const leads = await db
         .collection("leads")
-        .find(
-            {
-                optedOut: { $ne: true },
-                activityVerdict: { $ne: "inactive" },
-                status: { $nin: ["Won", "Lost"] },
-                $or: [{ outreachGeneratedAt: { $exists: false } }, { auditReport: { $exists: false } }],
-            },
-            { projection: { demoHtml: 0 } }
-        )
+        .find(PENDING_WORK, { projection: { demoHtml: 0 } })
         .sort({ createdAt: 1 })
         .limit(limit)
         .toArray();
@@ -267,7 +267,7 @@ export const FOLLOW_UP_PLAYS: Record<FollowUpTrack, string[]> = {
     ],
     unopened: [
         "They likely never saw the first email: a NEW subject line (not \"Re:\"), opening with the single most specific finding about their business.",
-        "Another fresh subject and angle: one quick win they could do this week, from their audit.",
+        "Another fresh subject: a different pain point from their audit, opening with what it's costing them (e.g. a named competitor winning the clients they're missing).",
         "Fresh subject: short social proof of the idea, e.g. what a refreshed site does for a small brokerage (no invented statistics).",
         "Polite last note: \"I'll close this out; the report and demo stay up.\"",
     ],

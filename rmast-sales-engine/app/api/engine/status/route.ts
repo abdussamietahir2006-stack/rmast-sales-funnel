@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { authorizeEngine } from "@/lib/engine";
+import { authorizeEngine, PENDING_WORK } from "@/lib/engine";
 import { getDailyPlan, planDayStart, splitAcross } from "@/lib/daily-plan";
 
 /**
@@ -29,12 +29,7 @@ export async function GET(request: Request) {
                 from leads
                 where "discoveredBy" = 'claude_search' and "createdAt" >= ${dayStart}::timestamptz
                 group by "campaignId"`,
-            db.collection("leads").countDocuments({
-                optedOut: { $ne: true },
-                activityVerdict: { $ne: "inactive" },
-                status: { $nin: ["Won", "Lost"] },
-                $or: [{ outreachGeneratedAt: { $exists: false } }, { auditReport: { $exists: false } }],
-            }),
+            db.collection("leads").countDocuments(PENDING_WORK),
             db.collection("engine_runs").find().sort({ ranAt: -1 }).limit(1).next(),
         ]);
 

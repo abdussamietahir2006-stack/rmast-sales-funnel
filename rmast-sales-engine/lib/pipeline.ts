@@ -9,6 +9,7 @@ import { fetchExternalText } from "@/lib/safe-fetch";
 import { publicAppUrl } from "@/lib/app-url";
 import { fetchBrandAssets, type BrandAssets } from "@/lib/brand-assets";
 import { normalizeDemoSiteBrief, renderDemoSite, type DemoSiteBrief } from "@/lib/demo-site";
+import { isPainBrief, normalizePainDemoBrief, renderPainDemo, type PainDemoBrief } from "@/lib/demo-pain";
 import type { AuditArea, AuditReport } from "@/models/lead";
 
 /**
@@ -906,10 +907,11 @@ export async function generateDemo(db: Db, lead: Lead): Promise<StepResult> {
     ]);
 
     const briefPrompt = `
-You are the creative director at RMAST STUDIO, planning a five-page demo
-website for ONE specific business. Every decision must be something a
-different company in a different city could NOT also claim, nothing generic
-enough that the name could be swapped for another business and reused as-is.
+You are the creative director at RMAST STUDIO, planning a one-page demo for
+ONE specific business. The demo is NOT a generic website: it shows the fix
+for this business's single sharpest, most costly problem, the same problem
+our outreach email opens with. Everything must be specific to this business;
+nothing a different company in a different city could also claim.
 
 Business: ${lead.companyName}
 Niche: ${lead.niche}
@@ -923,58 +925,53 @@ Growth score: ${lead.growthScore}/100
 Score breakdown: ${JSON.stringify(lead.scores || {})}
 Specific problems found: ${(lead.problems || []).join("; ") || "weak general online presence"}
 ${competitors.length > 0
-            ? `Local competitors (for your own positioning judgment only, never name them in the copy):\n${competitors
+            ? `Local competitors (you may name them where it makes the cost concrete):\n${competitors
                 .map((c) => `- ${c.name}: ${c.strength}`)
                 .join("\n")}\n`
             : ""
         }
-The site has five pages: Home, About, Services, a fourth page that fits this
-niche best (e.g. "Menu" for a restaurant, "Listings" for real estate,
-"Projects" for a builder, "Gallery" for a salon, "Work" for an agency), and
-Contact. Decide:
+Decide:
 
-1. siteName (usually the business name) and a short tagline.
-2. style: one of "bold" (dark, punchy hero), "elegant" (refined, luxury),
-   "warm" (friendly, soft, rounded) or "minimal" (clean, airy). Pick what
-   suits this business's customers.
-3. A 5-color palette as hex codes. ${brand.colors.length > 0
-            ? `Their existing brand colors, taken from their own website, are ${brand.colors.join(", ")}. The demo must look like THEIR brand: primary and accent MUST be chosen from these exact hex codes; pick secondary, background and text to complement them.`
+1. The pain: pick the single problem above that costs them the most clients.
+   painHeadline (under 14 words, plain and personal, e.g. "Your last
+   Instagram post was 7 months ago"), painDetail (1-2 sentences of
+   specifics), cost (what it costs them: who wins the clients instead).
+2. 2-4 blocks that show THAT fix, chosen from:
+   - beforeAfter: { title, caption, before: { label, points[] }, after: { label, points[] } }
+   - phone: { title, caption, contactName, messages: [{ from: "customer"|"business", text, time }] }
+     (a customer's inquiry answered and booked instantly: slow replies, no contact form, buried phone)
+   - instagram: { title, caption, handle, bio, posts: [{ headline, caption }] } (6 or 9 posts; dead or weak socials)
+   - search: { title, caption, query, results: [{ title, url, snippet, highlight }] }
+     (a local search with them where they should be; highlight: true on theirs)
+   - browser: { title, caption, url, headline, subheadline, cta, features[] } (ONLY when the pain is the website itself)
+   - calendar: { title, caption, items: [{ day, channel, post }] } (their next two weeks of posts)
+   - metrics: { title, caption, items: [{ label, value, note }] } (hard numbers from the findings only)
+   - checklist: { title, caption, items: [{ title, text }] }
+   Each block has "type" set to its name.
+3. plan: 3 steps, each one of RMAST's services applied to this pain.
+4. A 5-color palette as hex codes. ${brand.colors.length > 0
+            ? `Their existing brand colors, taken from their own website, are ${brand.colors.join(", ")}. Primary and accent MUST be chosen from these exact hex codes.`
             : "Make it specific to the niche, never default blue/white/gray."
-        } background and text must have strong contrast; accent must stand out on
-   both background and primary.
-4. Two Google Fonts: a distinctive heading font and a readable body font.
-5. Home: hero headline (under 10 words), one-sentence subheadline referencing
-   something concrete about the business, CTA button label, 3 highlights
-   (each a visible fix for one of the problems above, written as a benefit to
-   the customer), and an intro heading plus 2-3 sentences.
-6. About: heading, one-sentence intro, a 2-3 paragraph story, 3 values.
-7. Services: heading, intro, 4-6 services this business plausibly offers,
-   each with a 1-2 sentence description.
-8. The fourth page: navLabel (1-2 words), heading, intro, 3-6 items each
-   with a title, 1-2 sentences and a short tag.
-9. 3 short example testimonials (first name + context, e.g. "Sara, homeowner").
-10. 4 FAQs a real customer of this business would ask, with answers.
-11. Contact heading and intro; a closing CTA headline and one line.
+        } Use a light background with strong text contrast.
+5. Two Google Fonts: a distinctive heading font and a readable body font.
+6. ctaHeadline and ctaText (one line ending with an invitation to reply to our email).
 
-Never invent prices, awards, years in business, client counts or statistics.
-Never use: "Welcome to", "Your trusted partner", "take your business to the
-next level", "in today's digital age", "state-of-the-art", "boost your online
-presence", "stand out from the competition", or lorem ipsum. Plain text only.
+Never invent prices, awards, years in business, client counts, reviews or
+statistics; numbers come only from the findings above. Mock-up posts and
+messages must be things this business would plausibly post or say. Never
+use: "Welcome to", "Your trusted partner", "take your business to the next
+level", "in today's digital age", "state-of-the-art", "boost your online
+presence", "stand out from the competition", "quick wins", or lorem ipsum.
+Plain text only.
 
 Return JSON exactly:
-{ "demoDescription": "2-3 sentences describing this demo for an internal dashboard",
-  "siteName": "...", "tagline": "...", "style": "bold|elegant|warm|minimal",
+{ "kind": "pain",
+  "demoDescription": "2-3 sentences describing this demo for an internal dashboard",
+  "painHeadline": "...", "painDetail": "...", "cost": "...",
   "colorPalette": { "primary": "#hex", "secondary": "#hex", "accent": "#hex", "background": "#hex", "text": "#hex" },
   "headingFont": "Google Font name", "bodyFont": "Google Font name",
-  "home": { "heroHeadline": "...", "heroSubheadline": "...", "primaryCta": "...",
-            "introHeading": "...", "introCopy": "...",
-            "highlights": [{ "title": "...", "text": "..." }] },
-  "about": { "heading": "...", "intro": "...", "story": ["paragraph"], "values": [{ "title": "...", "text": "..." }] },
-  "services": { "heading": "...", "intro": "...", "items": [{ "name": "...", "description": "..." }] },
-  "showcase": { "navLabel": "...", "heading": "...", "intro": "...", "items": [{ "title": "...", "text": "...", "tag": "..." }] },
-  "testimonials": [{ "quote": "...", "name": "...", "role": "..." }],
-  "faq": [{ "question": "...", "answer": "..." }],
-  "contact": { "heading": "...", "intro": "..." },
+  "blocks": [{ "type": "...", "title": "...", "caption": "..." }],
+  "plan": [{ "title": "...", "text": "..." }],
   "ctaHeadline": "...", "ctaText": "..." }
 `.trim();
 
@@ -1012,7 +1009,12 @@ export async function applyDemoBrief(
         logoTone: brand.logoTone,
         images: brand.images,
     };
-    const brief: DemoSiteBrief = normalizeDemoSiteBrief(rawBrief, business);
+    // A "pain" brief shows the fix for the lead's one sharpest problem; any
+    // other brief is the five-page website demo.
+    const pain = isPainBrief(rawBrief);
+    const brief: DemoSiteBrief | PainDemoBrief = pain
+        ? normalizePainDemoBrief(rawBrief, business)
+        : normalizeDemoSiteBrief(rawBrief, business);
 
     // The prompt asks for the brand's own colors; this makes sure of it in
     // case the model drifted to a palette of its own.
@@ -1025,11 +1027,14 @@ export async function applyDemoBrief(
         }
     }
 
-    const demoHtml = renderDemoSite(brief, business);
+    const demoHtml = pain
+        ? renderPainDemo(brief as PainDemoBrief, business)
+        : renderDemoSite(brief as DemoSiteBrief, business);
 
     await updateLead(db, id, {
         demoUrl: `/demo/${id}`,
         demoHtml,
+        demoKind: pain ? "pain" : "website",
         demoDescription: brief.demoDescription,
         demoGeneratedAt: new Date().toISOString(),
     });
@@ -1038,7 +1043,9 @@ export async function applyDemoBrief(
         db,
         id,
         "demo_generated",
-        "Personalized five-page demo website generated"
+        pain
+            ? `Personalized demo generated for their pain point: ${(brief as PainDemoBrief).painHeadline}`
+            : "Personalized five-page demo website generated"
     );
 
     return {
@@ -1153,17 +1160,29 @@ Specific analysis findings for THIS business (use these, do not invent new ones)
 - Recommended fixes: ${(lead.recommendations || []).join("; ") || "none recorded"}
 ${competitorSection}${linkInstruction}
 Rules:
-1. Reference at least one CONCRETE, SPECIFIC detail from the findings above.
-2. Do NOT use generic filler phrases like "grow your business," "boost your
+1. OPEN WITH THEIR PAIN. The first sentence (after a greeting, if any) names
+   the single sharpest, most specific problem from the findings above and
+   what it is costing them right now (missed calls, lost listings, clients
+   going to someone else), personal enough that they want to answer, e.g.
+   "Your last Instagram post was 7 months ago; to a seller choosing an agent,
+   that reads like you've stopped working."
+2. Never open with a pitch, a compliment, an offer, "quick wins", "I came
+   across your website", "I hope you're well" or "I help businesses like
+   yours". Never use "quick wins" anywhere.
+3. Sharp, not insulting: point at the problem and its cost, never at their
+   competence or character. No mockery. Every fact must come from the
+   findings above; never invent or exaggerate.
+4. If a competitor comparison is provided above, use it to make the cost
+   concrete (who is winning the clients they're missing).
+5. Keep it short (3-4 sentences): the pain, its cost, that the fix is
+   already mocked up, and end with a question they can answer in one line.
+6. Do NOT use generic filler phrases like "grow your business," "boost your
    online presence," "take it to the next level," "unlock your potential,"
    or "stand out from the competition."
-3. Keep it short (2-4 sentences), friendly, and low-pressure.
-4. If a competitor comparison is provided above, weave it in naturally as
-   a light, non-aggressive nudge — not a harsh callout.
-5. Only mention RMAST services from the list above — never suggest anything
+7. Only mention RMAST services from the list above — never suggest anything
    RMAST doesn't offer.
-6. Do not sound like a template with the name swapped in.
-7. Never write a URL, a link, or bracketed placeholder text for one — see
+8. Do not sound like a template with the name swapped in.
+9. Never write a URL, a link, or bracketed placeholder text for one — see
    the note above about links being appended automatically.
 
 Write ONE message suitable for ${channel}. Return only the message text, nothing else.

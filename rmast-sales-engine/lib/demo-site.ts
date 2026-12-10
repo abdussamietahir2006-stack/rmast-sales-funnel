@@ -80,23 +80,23 @@ export interface DemoBusiness {
 }
 
 const STYLES: DemoStyle[] = ["bold", "elegant", "warm", "minimal"];
-const DEFAULT_PALETTE = {
+export const DEFAULT_PALETTE = {
     primary: "#0F172A",
     secondary: "#334155",
     accent: "#F59E0B",
     background: "#FFFFFF",
     text: "#0F172A",
 };
-const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-const FONT_RE = /^[A-Za-z0-9 ]{2,40}$/;
+export const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+export const FONT_RE = /^[A-Za-z0-9 ]{2,40}$/;
 
 // --- Normalizing the model's brief ------------------------------------------
 
-function str(value: unknown, fallback = ""): string {
+export function str(value: unknown, fallback = ""): string {
     return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-function list<T>(value: unknown, max: number, pick: (item: Record<string, unknown>) => T | null): T[] {
+export function list<T>(value: unknown, max: number, pick: (item: Record<string, unknown>) => T | null): T[] {
     if (!Array.isArray(value)) return [];
     return value
         .map((item) => (item && typeof item === "object" ? pick(item as Record<string, unknown>) : null))
@@ -104,13 +104,13 @@ function list<T>(value: unknown, max: number, pick: (item: Record<string, unknow
         .slice(0, max);
 }
 
-function card(item: Record<string, unknown>): Card | null {
+export function card(item: Record<string, unknown>): Card | null {
     const title = str(item.title);
     const text = str(item.text);
     return title && text ? { title, text } : null;
 }
 
-function obj(value: unknown): Record<string, unknown> {
+export function obj(value: unknown): Record<string, unknown> {
     return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
@@ -208,7 +208,7 @@ export function normalizeDemoSiteBrief(rawInput: unknown, biz: DemoBusiness): De
 
 // --- Rendering ----------------------------------------------------------------
 
-function esc(value: string): string {
+export function esc(value: string): string {
     return value
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
@@ -217,7 +217,7 @@ function esc(value: string): string {
         .replace(/'/g, "&#39;");
 }
 
-function luminance(hex: string): number {
+export function luminance(hex: string): number {
     const full = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
     const [r, g, b] = [1, 3, 5].map((i) => {
         const c = parseInt(full.slice(i, i + 2), 16) / 255;
@@ -228,12 +228,12 @@ function luminance(hex: string): number {
 
 /** Readable text color to sit on top of a given fill. */
 /** WCAG contrast ratio between two colors (1 to 21). */
-function contrast(a: string, b: string): number {
+export function contrast(a: string, b: string): number {
     const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
     return (hi + 0.05) / (lo + 0.05);
 }
 
-function onColor(hex: string): string {
+export function onColor(hex: string): string {
     return luminance(hex) > 0.4 ? "#111111" : "#FFFFFF";
 }
 
@@ -263,7 +263,7 @@ function art(variant: number, cls: string, inner = "", photo?: string): string {
     return `<div class="art art-${variant % 3} ${cls}${photo ? " has-photo" : ""}">${img}${inner}</div>`;
 }
 
-function initials(name: string): string {
+export function initials(name: string): string {
     const words = name.split(/\s+/).filter(Boolean);
     return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
 }
@@ -271,7 +271,7 @@ function initials(name: string): string {
 /** Gives the logo a backing only when it would otherwise vanish: a light
  *  logo on a light page sits on the brand color, a dark (or unknown) logo on
  *  a dark page sits on white. */
-function logoBacking(tone: DemoBusiness["logoTone"], p: DemoSiteBrief["colorPalette"]): string {
+export function logoBacking(tone: DemoBusiness["logoTone"], p: DemoSiteBrief["colorPalette"]): string {
     const darkPage = luminance(p.background) < 0.3;
     if (tone === "light") return darkPage ? "" : `background:${p.primary};padding:6px 10px;`;
     return darkPage ? "background:rgba(255,255,255,.94);padding:4px 8px;" : "";
