@@ -5,6 +5,7 @@ import {
     isFailing,
     isMailboxFailure,
     mailboxConfig,
+    mailboxGapMs,
     MAILBOX_IDS,
     nextGapMs,
     pickFirstContactMailbox,
@@ -18,6 +19,7 @@ import {
     type MailboxState,
     type Unavailable,
 } from "@/lib/mailboxes";
+import { publicAppUrl } from "@/lib/app-url";
 import { getLead, logActivity, type Lead } from "@/lib/pipeline";
 import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type SendResult } from "@/lib/send";
 
@@ -31,7 +33,9 @@ import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type
  *     its first email;
  *   - each mailbox sends at most SENDER_DAILY_CAP a day, the rest waits for
  *     tomorrow;
- *   - outreach emails are 2 to 5 minutes apart, never a burst;
+ *   - never a burst: each mailbox waits 5-6 minutes between its own emails
+ *     and any two emails are 1-2 minutes apart, so the mailboxes take turns
+ *     (A, B a minute later, A again 5 minutes after its last, ...);
  *   - a mailbox that fails is logged, skipped for a while, and new leads go
  *     to the other one (a started thread waits for its own mailbox).
  * Answers to leads who replied aren't held to the cap or the spacing: that's
@@ -39,8 +43,10 @@ import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type
  *
  * The state is in Postgres (tables mailboxes, outreachState, outbox) and
  * every decision is taken under row locks, so it holds across serverless
- * runs and concurrent requests. /api/cron/outbox drains the queue every few
- * minutes; a new email is also sent at once when the queue is free.
+ * runs and concurrent requests. /api/cron/outbox drains the queue and, while
+ * emails are still waiting, hands over to a fresh run of itself (one drain
+ * at a time, under a lease). Queueing an email, the dashboard and the daily
+ * cron each start a drain if none is running.
  */
 
 export type OutboxKind = "first" | "follow-up" | "reply";
@@ -139,6 +145,8 @@ export async function enqueueEmail(
     }
 
     const [row] = await db.sql<OutboxRow[]>`select * from outbox where "_id" = ${id}`;
+    // Still waiting its turn: make sure a drain is running to send it.
+    if (row?.status === "queued" && (await drainNeeded(db))) await kickOutbox();
     if (row?.status === "sent") {
         const sender = row.mailbox ? mailboxConfig(row.mailbox) : null;
         return { ok: true, message: `Email sent to ${lead.email}${sender ? ` from ${sender.from.address}` : ""}.` };
@@ -156,7 +164,7 @@ export async function enqueueEmail(
         queued: true,
         message: later
             ? `Queued for ${lead.email}: ${row.lastError || "it goes out tomorrow."}`
-            : `Queued for ${lead.email}${ahead[0].n > 0 ? ` behind ${ahead[0].n} other email${ahead[0].n === 1 ? "" : "s"}` : ""}; outreach goes out one every 2-5 minutes.`,
+            : `Queued for ${lead.email}${ahead[0].n > 0 ? ` behind ${ahead[0].n} other email${ahead[0].n === 1 ? "" : "s"}` : ""}; the two mailboxes take turns, each sending one every 5 minutes.`,
     };
 }
 
@@ -186,9 +194,14 @@ async function claimNext(db: Db): Promise<Claim> {
             select "lastSender", "nextSendAt" from "outreachState" where "_id" = ${STATE_ID} for update`;
         await tx`insert into mailboxes ("_id") values ('A'), ('B') on conflict do nothing`;
         const boxRows = await tx`
-            select "_id", "day"::text as "day", "sentToday", "lastOkAt", "lastError", "lastErrorAt"
+            select "_id", "day"::text as "day", "sentToday", "lastOkAt", "lastError", "lastErrorAt", "nextSendAt"
             from mailboxes order by "_id" for update`;
         const states = new Map(boxRows.map((r) => [r._id as MailboxId, toState(r)]));
+        // How long each mailbox must still wait before its next outreach email.
+        const boxWait = new Map(
+            boxRows.map((r) => [r._id as MailboxId, r.nextSendAt ? new Date(r.nextSendAt as string).getTime() - now : 0])
+        );
+        const spacedOut = (id: MailboxId) => (boxWait.get(id) || 0) > 0;
 
         const items = await tx<OutboxRow[]>`
             select * from outbox
@@ -220,8 +233,23 @@ async function claimNext(db: Db): Promise<Claim> {
                         where "_id" = ${item._id}`;
                     continue;
                 }
+                // Its mailbox sent recently: wait, and let the other mailbox
+                // take the next email meanwhile.
+                if (!ignoreCap && spacedOut(item.mailbox)) {
+                    wait = Math.min(wait, boxWait.get(item.mailbox)!);
+                    continue;
+                }
             } else {
-                chosen = pickFirstContactMailbox(state?.lastSender || null, (id) => !reason(id));
+                chosen = pickFirstContactMailbox(
+                    state?.lastSender || null,
+                    (id) => !reason(id) && !spacedOut(id)
+                );
+                const spacedOnly = MAILBOX_IDS.filter((id) => !reason(id) && spacedOut(id));
+                if (!chosen && spacedOnly.length > 0) {
+                    // A mailbox can send, just not yet: wait for the first free one.
+                    wait = Math.min(wait, ...spacedOnly.map((id) => boxWait.get(id)!));
+                    continue;
+                }
                 if (!chosen) {
                     const reasons = MAILBOX_IDS.map((id) => [id, reason(id)] as const);
                     const capped = reasons.some(([, r]) => r === "capped") && reasons.every(([, r]) => r === "capped" || r === "not-configured");
@@ -249,6 +277,7 @@ async function claimNext(db: Db): Promise<Claim> {
             }
             if (item.kind !== "reply") {
                 await tx`update "outreachState" set "nextSendAt" = ${new Date(now + nextGapMs())} where "_id" = ${STATE_ID}`;
+                await tx`update mailboxes set "nextSendAt" = ${new Date(now + mailboxGapMs())} where "_id" = ${mailbox}`;
             }
             return { type: "claimed", item: { ...item, mailbox }, mailbox } as Claim;
         }
@@ -263,7 +292,10 @@ async function releaseSlot(db: Db, mailbox: MailboxId, wasOutreach: boolean) {
         update mailboxes set "sentToday" = greatest("sentToday" - 1, 0)
         where "_id" = ${mailbox} and "day" = ${planDate()}::date`;
     // Nothing went out, so the next email needn't wait out the gap.
-    if (wasOutreach) await db.sql`update "outreachState" set "nextSendAt" = now() where "_id" = ${STATE_ID}`;
+    if (wasOutreach) {
+        await db.sql`update "outreachState" set "nextSendAt" = now() where "_id" = ${STATE_ID}`;
+        await db.sql`update mailboxes set "nextSendAt" = now() where "_id" = ${mailbox}`;
+    }
 }
 
 type Delivery = "sent" | "failed" | "cancelled" | "mailbox-failed";
@@ -358,11 +390,15 @@ export interface DrainResult {
     sent: number;
     failed: number;
     mailboxFailures: number;
+    /** Set when an email is due but has to wait longer than the time left. */
+    waitMs?: number;
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * Sends what's due, one email at a time, waiting out the 2-5 minute gap
- * between outreach emails while there's time left in `budgetMs`.
+ * Sends what's due, one email at a time, waiting out the gaps between
+ * outreach emails while there's time left in `budgetMs`.
  */
 export async function processOutbox(db: Db, opts: { budgetMs: number }): Promise<DrainResult> {
     const deadline = Date.now() + opts.budgetMs;
@@ -372,8 +408,11 @@ export async function processOutbox(db: Db, opts: { budgetMs: number }): Promise
         const claim = await claimNext(db);
         if (claim.type === "idle") break;
         if (claim.type === "wait") {
-            if (Date.now() + claim.ms > deadline) break;
-            await new Promise((resolve) => setTimeout(resolve, claim.ms + 250));
+            if (Date.now() + claim.ms > deadline) {
+                result.waitMs = claim.ms;
+                break;
+            }
+            await sleep(claim.ms + 250);
             continue;
         }
         const outcome = await deliver(db, claim.item, claim.mailbox);
@@ -382,6 +421,95 @@ export async function processOutbox(db: Db, opts: { budgetMs: number }): Promise
         else if (outcome === "failed") result.failed++;
     }
     return result;
+}
+
+/** A drain hands over to a fresh run while an email is due within this long;
+ *  anything later (tomorrow's capped emails) waits for the next kick. */
+const HANDOVER_WINDOW_MS = 20 * 60 * 1000;
+
+export interface DrainRun extends DrainResult {
+    /** Another drain was already running. */
+    busy?: boolean;
+    /** Emails are still due soon: the caller should start the next run. */
+    more: boolean;
+}
+
+/**
+ * One drain run: holds the lease (one drain at a time), sends what's due
+ * for up to `budgetMs`, sleeping through the gaps, and says whether emails
+ * are still waiting so the caller can hand over to a fresh run.
+ */
+export async function drainOutbox(db: Db, budgetMs: number): Promise<DrainRun> {
+    const total: DrainRun = { sent: 0, failed: 0, mailboxFailures: 0, more: false };
+    await db.sql`insert into "outreachState" ("_id") values (${STATE_ID}) on conflict do nothing`;
+    const leaseUntil = new Date(Date.now() + budgetMs + 60_000);
+    const lease = await db.sql`
+        update "outreachState" set "drainUntil" = ${leaseUntil}
+        where "_id" = ${STATE_ID} and ("drainUntil" is null or "drainUntil" < now())
+        returning "_id"`;
+    if (lease.length === 0) return { ...total, busy: true };
+
+    const deadline = Date.now() + budgetMs;
+    try {
+        for (let i = 0; i < 100; i++) {
+            const r = await processOutbox(db, { budgetMs: Math.max(0, deadline - Date.now()) });
+            total.sent += r.sent;
+            total.failed += r.failed;
+            total.mailboxFailures += r.mailboxFailures;
+
+            let waitMs = r.waitMs;
+            if (waitMs === undefined) {
+                // Nothing due right now: is anything due soon?
+                const [next] = await db.sql<{ at: Date | null }[]>`
+                    select min("notBefore") as "at" from outbox where "status" = 'queued'`;
+                if (!next?.at) return total;
+                waitMs = Math.max(1000, new Date(next.at).getTime() - Date.now());
+                if (waitMs > HANDOVER_WINDOW_MS) return total;
+            }
+            const remaining = deadline - Date.now();
+            if (waitMs >= remaining) {
+                if (remaining > 0) await sleep(remaining);
+                total.more = true;
+                return total;
+            }
+            await sleep(waitMs + 250);
+        }
+        total.more = true;
+        return total;
+    } finally {
+        await db.sql`update "outreachState" set "drainUntil" = null where "_id" = ${STATE_ID}`;
+    }
+}
+
+/** True when emails are due and no drain is running, so one should start. */
+export async function drainNeeded(db: Db): Promise<boolean> {
+    const [row] = await db.sql<{ due: boolean }[]>`
+        select exists (select 1 from outbox where "status" = 'queued' and "notBefore" <= now() + interval '20 minutes')
+           and not exists (select 1 from "outreachState" where "_id" = ${STATE_ID} and "drainUntil" > now()) as "due"`;
+    return Boolean(row?.due);
+}
+
+/**
+ * Starts a drain run on the deployed app (POST /api/cron/outbox, which
+ * answers at once and drains in the background). Never throws.
+ */
+export async function kickOutbox(): Promise<void> {
+    const base = publicAppUrl();
+    const secret = process.env.CRON_SECRET;
+    if (!base || !secret) {
+        console.error("[outbox] can't start the send queue: CRON_SECRET or the app URL is not set.");
+        return;
+    }
+    try {
+        const res = await fetch(`${base}/api/cron/outbox`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${secret}` },
+            signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) console.error(`[outbox] starting the send queue failed: HTTP ${res.status}`);
+    } catch (error) {
+        console.error("[outbox] starting the send queue failed:", error);
+    }
 }
 
 // --- Status ---------------------------------------------------------------------

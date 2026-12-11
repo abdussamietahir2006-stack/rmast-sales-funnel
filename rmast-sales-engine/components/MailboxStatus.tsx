@@ -136,7 +136,7 @@ export default function MailboxStatus() {
             <p className="mt-4 text-xs text-slate-400">
                 Queue: <span className="font-semibold text-white">{queue.queued}</span> waiting
                 {queue.dueLater > 0 && ` (${queue.dueLater} held for tomorrow by the daily cap)`}
-                {" · "}outreach goes out one every 2-5 minutes.
+                {" · "}the mailboxes take turns, each sending one every 5 minutes.
             </p>
 
             {status.recentFailures.length > 0 && (

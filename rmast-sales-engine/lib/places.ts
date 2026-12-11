@@ -83,6 +83,26 @@ async function searchPage(
     return { places: data.places || [], nextPageToken: data.nextPageToken };
 }
 
+/**
+ * The searches for one run. For real estate it's a mix, so leads aren't
+ * only agency offices: solo agents, realtors, small teams, independent
+ * brokers and agencies. The order rotates daily so a different kind leads
+ * each day, and repeat searches surface new names.
+ */
+export function searchQueries(niche: string, state: string, country: string, day = new Date()): string[] {
+    const where = `in ${state}, ${country}`;
+    if (!/real\s*estate|realtor|realty|broker/i.test(niche)) return [`${niche} ${where}`];
+    const kinds = [
+        "independent real estate agent",
+        "realtor",
+        "real estate team",
+        "independent real estate broker",
+        "real estate agency",
+    ];
+    const offset = Math.floor(day.getTime() / 86_400_000) % kinds.length;
+    return [...kinds.slice(offset), ...kinds.slice(0, offset)].map((kind) => `${kind} ${where}`);
+}
+
 export async function discoverLeads(
     db: Db,
     options: DiscoverOptions
@@ -94,31 +114,51 @@ export async function discoverLeads(
 
     const { campaignId, niche, country, state, count } = options;
     const market = country;
-    const query = `${niche} in ${state}, ${country}`;
+    const queries = searchQueries(niche, state, country);
 
-    const collected: PlaceResult[] = [];
-    let pageToken: string | undefined;
+    // One page from each query in turn, so the batch mixes solo agents,
+    // small teams and agencies instead of being all one kind; more pages
+    // only while there's still room.
+    const perQuery: PlaceResult[][] = queries.map(() => []);
+    const tokens: (string | undefined)[] = queries.map(() => undefined);
+    const done = queries.map(() => false);
+    const enough = () => perQuery.flat().length >= count * 2;
     let warning: string | undefined;
 
-    for (let page = 0; page < MAX_PAGES && collected.length < count; page++) {
-        let result;
-        try {
-            result = await searchPage(query, apiKey, pageToken);
-        } catch (error) {
-            // Keep whatever earlier pages returned rather than losing the run.
-            warning = String(error);
-            break;
+    for (let page = 0; page < MAX_PAGES && !(page > 0 && enough()); page++) {
+        for (let q = 0; q < queries.length; q++) {
+            if (done[q] || (page > 0 && !tokens[q])) continue;
+            if (page > 0 && enough()) break;
+            try {
+                const result = await searchPage(queries[q], apiKey, tokens[q]);
+                perQuery[q].push(...result.places);
+                tokens[q] = result.nextPageToken;
+                if (!tokens[q]) done[q] = true;
+            } catch (error) {
+                // Keep whatever earlier pages returned rather than losing the run.
+                warning = String(error);
+                done[q] = true;
+            }
         }
+    }
 
-        collected.push(...result.places);
-        pageToken = result.nextPageToken;
-        if (!pageToken) break;
+    // Interleave: the first result of each query, then the second of each...
+    const collected: PlaceResult[] = [];
+    const placeIds = new Set<string>();
+    for (let i = 0; perQuery.some((list) => i < list.length); i++) {
+        for (const list of perQuery) {
+            const place = list[i];
+            if (!place) continue;
+            const id = place.id || place.displayName?.text || "";
+            if (placeIds.has(id)) continue;
+            placeIds.add(id);
+            collected.push(place);
+        }
     }
 
     const operational = collected
         .filter((place) => place.businessStatus === "OPERATIONAL")
-        .filter((place) => place.displayName?.text)
-        .slice(0, count);
+        .filter((place) => place.displayName?.text);
 
     if (operational.length === 0) {
         return { inserted: 0, skippedDuplicates: 0, examined: collected.length, warning };
@@ -137,13 +177,18 @@ export async function discoverLeads(
     const now = new Date().toISOString();
     const newLeads: Record<string, unknown>[] = [];
 
+    let skippedDuplicates = 0;
     for (const place of operational) {
+        if (newLeads.length >= count) break;
         const companyName = place.displayName!.text!;
         const key = dedupeKey(companyName, market);
 
         // Guard against duplicates already in the database and repeats inside
         // this same result set.
-        if (seen.has(key)) continue;
+        if (seen.has(key)) {
+            skippedDuplicates++;
+            continue;
+        }
         seen.add(key);
 
         newLeads.push({
@@ -170,7 +215,7 @@ export async function discoverLeads(
 
     return {
         inserted: newLeads.length,
-        skippedDuplicates: operational.length - newLeads.length,
+        skippedDuplicates,
         examined: collected.length,
         warning,
     };

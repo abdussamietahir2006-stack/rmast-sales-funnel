@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { Db } from "@/lib/db";
+import { drainNeeded, kickOutbox } from "@/lib/outbox";
 import { getDb } from "@/lib/db";
 import { discoverLeads } from "@/lib/places";
 import {
@@ -216,6 +217,11 @@ export async function GET(request: Request) {
 
         const db = await getDb();
         const log: string[] = [];
+
+        // Emails held back by yesterday's cap are due now: start the send queue.
+        after(async () => {
+            if (await drainNeeded(db)) await kickOutbox();
+        });
 
         await runDiscovery(db, log);
 

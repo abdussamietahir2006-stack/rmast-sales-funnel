@@ -249,19 +249,26 @@ export const HOT_OPEN_COUNT = 3;
 export type FollowUpTrack = "hot" | "opened" | "unopened";
 
 /**
+ * The first follow-up to a lead who opened but didn't reply: name it, and
+ * ask what's stopping them, with answers they can give in one word.
+ */
+const SAW_IT_PLAY =
+    "Call it out, warmly and in 2-3 short sentences: they've seen the email but something is holding them back, e.g. \"I can see my last email reached you, so I'm guessing something is stopping you. Is it timing, budget, or not sure it would work for <their business>?\" Tie it to their pain point in a few words, then make replying effortless: \"Even a one-word answer helps.\" No guilt-tripping, no pressure about deadlines.";
+
+/**
  * The play for each follow-up (index = follow-ups already sent), by track.
- * Opens steer the choice only: a message must never say or hint that we saw
- * them open anything.
+ * Only the first follow-up to a lead who opened (SAW_IT_PLAY) mentions the
+ * open; every other message must never say or hint that we saw it.
  */
 export const FOLLOW_UP_PLAYS: Record<FollowUpTrack, string[]> = {
     hot: [
-        "Direct and short: one line tying a finding from their audit to a result they'd want, then ask outright: \"Worth a 15-minute look this week?\" with the booking link.",
+        SAW_IT_PLAY,
         "Make it effortless: \"Want me to send the 3 fixes as a short checklist? Just reply yes.\"",
         "Right person: \"Is this something you look after yourself, or should I send it to someone else on your team?\"",
         "Last note as a yes/no: \"Should I close this out, or keep it open for later this month?\" The report and demo stay up.",
     ],
     opened: [
-        "One question they can answer in a word, built from their audit, e.g. \"Is the website or getting more listings the bigger priority right now?\"",
+        SAW_IT_PLAY,
         "Make it effortless: \"Want me to send the 3 quick fixes as a short checklist? Just reply yes.\"",
         "Right person: \"Should I send this to someone else on your team?\"",
         "Last note as a yes/no: \"Should I close this out?\" The report and demo stay up.",
@@ -402,7 +409,7 @@ export async function getEmailThreads(db: Db) {
                 lastMessageFrom: last.direction === "inbound" ? "lead" : "us",
                 daysSinceLastMessage,
                 followUpsSent,
-                // An email to them is waiting in the send queue (2-5 min spacing, daily caps).
+                // An email to them is waiting in the send queue (5 min per mailbox, daily caps).
                 queuedEmail,
                 // Their reply is the latest message and nothing has answered it.
                 needsReply: replied && !optedOut && !queuedEmail && last.direction === "inbound",

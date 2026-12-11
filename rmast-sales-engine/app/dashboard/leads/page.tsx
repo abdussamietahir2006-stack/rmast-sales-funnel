@@ -723,7 +723,7 @@ export default function LeadsPage() {
                                             return (
                                                 <span
                                                     className="whitespace-nowrap text-xs font-semibold text-[#FBBF24]"
-                                                    title="Waiting in the send queue: outreach goes out one every 2-5 minutes"
+                                                    title="Waiting in the send queue: the mailboxes take turns, each sending one every 5 minutes"
                                                 >
                                                     ⏳ Queued
                                                 </span>

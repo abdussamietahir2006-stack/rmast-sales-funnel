@@ -1,6 +1,6 @@
 ---
 name: run-sales-engine
-description: Run the RMAST sales funnel with Claude as the AI. Inbox mode - read replies in rmaststudio@gmail.com (via the engine inbox command), answer leads who replied and book meetings, send due follow-ups (every 3 days, max 4) and remove leads that never replied. Leads mode - find today's lead target (set by the operator, split across active campaigns) of small struggling brokerages and solo realtors, verify each is active, research owner and all three socials, then write audit, a demo of the fix for their sharpest pain point, and pain-first outreach drafts. Use for the scheduled runs or when asked to run the sales engine, check replies, or get leads. First contact is always the operator's.
+description: Run the RMAST sales funnel with Claude as the AI. Inbox mode - read replies in rmaststudio@gmail.com (via the engine inbox command), answer leads who replied and book meetings, send due follow-ups (every 3 days, max 4) and remove leads that never replied. Leads mode - find today's lead target (set by the operator, split across active campaigns) as a mix of solo agents, small real estate teams and small struggling brokerages, verify each is active, research owner and all three socials, then write audit, a demo of the fix for their sharpest pain point, and pain-first outreach drafts. Use for the scheduled runs or when asked to run the sales engine, check replies, or get leads. First contact is always the operator's.
 ---
 
 # Run the sales engine
@@ -182,8 +182,11 @@ while the interest is fresh.
 
 Rules for every follow-up:
 
-- **Never say or hint that you saw them open the email** ("I noticed you
-  opened...", "saw you checked it out"). The opens only choose the play.
+- **The first follow-up to a lead who opened but didn't reply** (step 1 on
+  the `opened` or `hot` track) names it, as its `play` says: the email
+  reached them and something is stopping them; ask what (timing, budget,
+  not sure it fits) so they can answer in one word. Warm, never guilt or
+  pressure. **Every other message never says or hints that we saw an open.**
 - 2-3 sentences (the last one 1-2), ending in a question that's easy to
   answer. Where the play mentions the booking link and `bookingUrl` is set,
   put it on its own line.
@@ -247,14 +250,24 @@ The operator's weekly Claude usage is limited, and it is spent by work
 
 ### Who to target
 
-For each campaign with `remainingToday > 0`, find real-estate businesses in
-its `country` and `locations`, mixing:
+For each campaign with `remainingToday > 0`, find real-estate leads in its
+`country` and `locations`. **Every run is a mix, never all one kind:** aim
+for roughly a third of each of these, and no more than half of a run from
+any one:
 
-- **Solo realtors** and small teams (1-5 agents) working under their own name
-  or a small brand.
+- **Solo agents:** a realtor working on their own, under their own name or
+  a personal brand (e.g. "Jane Doe Realtor", "Homes by Jane"), including
+  agents at a big franchise who run their own brand and website.
+- **Small teams:** 2-10 agents working together as a team inside or beside
+  a brokerage (e.g. "The Smith Team", "Coastal Home Group").
 - **Small independent brokerages that aren't progressing well:** few active
   listings, an outdated or missing website, little or stale social activity,
-  few reviews. These benefit most from RMAST's services.
+  few reviews.
+
+Search for each kind separately (e.g. "real estate team <city>", "realtor
+<city>", Zillow/Realtor.com agent and team directories, Instagram realtor
+profiles); a plain "real estate <city>" search mostly returns agency
+offices. In the run summary, say how many of each kind were added.
 
 Skip big franchises' corporate pages, national portals and large brokerages
 (dozens of agents, hundreds of reviews). An agent at a big franchise counts

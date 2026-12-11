@@ -1,13 +1,18 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { authorizeEngine } from "@/lib/engine";
-import { processOutbox } from "@/lib/outbox";
+import { drainOutbox, kickOutbox } from "@/lib/outbox";
 
 /**
- * Sends the outreach emails that are due, one at a time and 2-5 minutes
- * apart. Called every 5 minutes by the GitHub Actions workflow
- * .github/workflows/send-queue.yml, with `Authorization: Bearer CRON_SECRET`.
- * Each call works for up to ~4 minutes, waiting out the gap between sends.
+ * Sends the outreach emails that are due, one at a time: the two mailboxes
+ * take turns and each waits 5 minutes between its own emails.
+ *
+ * Answers at once and drains in the background for up to ~4 minutes. If
+ * emails are still waiting, it then starts a fresh run of itself, so the
+ * queue keeps moving with nothing external polling it. Only one drain runs
+ * at a time (a lease in the database). Started by queueing an email, by the
+ * dashboard, by the daily cron and by .github/workflows/send-queue.yml,
+ * always with `Authorization: Bearer CRON_SECRET`.
  */
 export const maxDuration = 300;
 
@@ -17,13 +22,18 @@ async function run(request: Request) {
     if (!authorizeEngine(request)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    try {
-        const result = await processOutbox(await getDb(), { budgetMs: BUDGET_MS });
-        return NextResponse.json({ ok: true, ...result });
-    } catch (error) {
-        console.error("[cron/outbox]", error);
-        return NextResponse.json({ error: String(error) }, { status: 500 });
-    }
+    after(async () => {
+        try {
+            const result = await drainOutbox(await getDb(), BUDGET_MS);
+            if (!result.busy) {
+                console.log(`[cron/outbox] sent ${result.sent}, failed ${result.failed}, mailbox failures ${result.mailboxFailures}${result.more ? "; handing over" : ""}`);
+            }
+            if (result.more) await kickOutbox();
+        } catch (error) {
+            console.error("[cron/outbox]", error);
+        }
+    });
+    return NextResponse.json({ ok: true, started: true }, { status: 202 });
 }
 
 export const GET = run;

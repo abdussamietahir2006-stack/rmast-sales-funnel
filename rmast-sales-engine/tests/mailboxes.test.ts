@@ -10,6 +10,7 @@ import {
     isMailboxFailure,
     isStopReply,
     mailboxConfig,
+    mailboxGapMs,
     nextGapMs,
     parseFrom,
     pickFirstContactMailbox,
@@ -100,14 +101,22 @@ describe("daily cap and failures", () => {
     });
 });
 
-describe("nextGapMs", () => {
-    it("waits 2 to 5 minutes", () => {
+describe("spacing", () => {
+    it("waits 1 to 2 minutes between any two emails", () => {
         expect(nextGapMs(() => 0)).toBe(MIN_GAP_MS);
         expect(nextGapMs(() => 0.999999)).toBeLessThanOrEqual(MAX_GAP_MS);
         for (let i = 0; i < 200; i++) {
             const gap = nextGapMs();
-            expect(gap).toBeGreaterThanOrEqual(2 * 60_000);
-            expect(gap).toBeLessThanOrEqual(5 * 60_000);
+            expect(gap).toBeGreaterThanOrEqual(1 * 60_000);
+            expect(gap).toBeLessThanOrEqual(2 * 60_000);
+        }
+    });
+
+    it("waits at least 5 minutes between two emails from the same mailbox", () => {
+        for (let i = 0; i < 200; i++) {
+            const gap = mailboxGapMs();
+            expect(gap).toBeGreaterThanOrEqual(5 * 60_000);
+            expect(gap).toBeLessThanOrEqual(6 * 60_000);
         }
     });
 });
