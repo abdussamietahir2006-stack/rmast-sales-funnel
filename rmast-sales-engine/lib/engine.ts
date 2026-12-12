@@ -220,15 +220,26 @@ export async function logEngineRun(db: Db, summary: string) {
 // --- Email: replies, conversations, follow-ups, meetings ----------------------
 //
 // First contact is always the operator's. From then on, email is the engine's:
-//   - no reply: a follow-up every FOLLOW_UP_EVERY_DAYS, up to MAX_FOLLOW_UPS,
-//     then the lead is retired (deleted, and remembered so it's never re-added)
+//   - no reply: a follow-up every FOLLOW_UP_EVERY_DAYS, up to MAX_FOLLOW_UPS
+//     for a lead who opened our emails and MAX_UNOPENED_FOLLOW_UPS for one who
+//     never did, then the lead is retired (deleted, and remembered so it's
+//     never re-added)
 //   - a reply: the engine answers in the same thread and works toward booking
 //     a meeting, which it records once confirmed.
 // Every rule that limits sending is enforced here, not in the engine's
 // instructions, so no prompt mistake can over-send.
 
 export const FOLLOW_UP_EVERY_DAYS = 3;
+/** Follow-ups for a lead who opened our emails but hasn't replied. */
 export const MAX_FOLLOW_UPS = 4;
+/** Follow-ups for a lead who never opened any of our emails. If they open
+ *  that one, they move to an opened track and get up to MAX_FOLLOW_UPS. */
+export const MAX_UNOPENED_FOLLOW_UPS = 1;
+
+/** How many follow-ups a lead on this track gets in total. */
+export function maxFollowUps(track: FollowUpTrack): number {
+    return track === "unopened" ? MAX_UNOPENED_FOLLOW_UPS : MAX_FOLLOW_UPS;
+}
 /** After the last follow-up, how long to wait for a reply before retiring. */
 export const RETIRE_AFTER_DAYS = 3;
 /**
@@ -378,7 +389,8 @@ export async function getEmailThreads(db: Db) {
                 : null;
 
             const queuedEmail = queued.has(thread._id);
-            const canFollowUp = !replied && !optedOut && !queuedEmail && followUpsSent < MAX_FOLLOW_UPS;
+            const followUpLimit = maxFollowUps(track);
+            const canFollowUp = !replied && !optedOut && !queuedEmail && followUpsSent < followUpLimit;
             const regularFollowUp = daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS;
             // Opened our latest email but didn't answer: follow up a day later
             // rather than waiting out the full interval.
@@ -409,6 +421,8 @@ export async function getEmailThreads(db: Db) {
                 lastMessageFrom: last.direction === "inbound" ? "lead" : "us",
                 daysSinceLastMessage,
                 followUpsSent,
+                // 1 if they never opened anything, 4 once they have.
+                maxFollowUps: followUpLimit,
                 // An email to them is waiting in the send queue (5 min per mailbox, daily caps).
                 queuedEmail,
                 // Their reply is the latest message and nothing has answered it.
@@ -440,7 +454,7 @@ export async function getEmailThreads(db: Db) {
                     unansweredOurs <= MAX_CONVERSATION_NUDGES &&
                     daysSinceLastMessage >= FOLLOW_UP_EVERY_DAYS,
                 retireDue:
-                    !replied && !queuedEmail && followUpsSent >= MAX_FOLLOW_UPS && daysSinceLastMessage >= RETIRE_AFTER_DAYS,
+                    !replied && !queuedEmail && followUpsSent >= followUpLimit && daysSinceLastMessage >= RETIRE_AFTER_DAYS,
                 // The latest Message-ID in the thread, so whatever we send next
                 // threads under it in their inbox.
                 replyToMessageId:
@@ -520,7 +534,7 @@ export async function sendFollowUp(db: Db, id: string, content: unknown) {
                     ? "Not sent: an email to this lead is already waiting in the send queue."
                     : thread?.replied
                     ? "Not sent: the lead has replied, so answer them with send-reply instead."
-                    : thread && thread.followUpsSent >= MAX_FOLLOW_UPS
+                    : thread && thread.followUpsSent >= thread.maxFollowUps
                         ? "Not sent: all follow-ups are used; retire this lead."
                         : thread && !thread.optedOut
                             ? `Not sent: follow-ups go every ${FOLLOW_UP_EVERY_DAYS} days, or ${OPENED_FOLLOW_UP_AFTER_HOURS} hours after they open our latest email (it has been ${thread.daysSinceLastMessage} days${thread.engagement.openedLatestEmail ? ", opened less than a day ago" : ", not opened yet"}).`
@@ -591,7 +605,7 @@ export async function retireLead(db: Db, id: string) {
         email: (lead.email || "").toLowerCase() || null,
         website: lead.website || null,
         companyName: lead.companyName,
-        reason: `No reply after ${MAX_FOLLOW_UPS} follow-ups`,
+        reason: `No reply after ${thread.followUpsSent} follow-up${thread.followUpsSent === 1 ? "" : "s"}${thread.engagement.opens ? "" : " (never opened)"}`,
         retiredAt: new Date().toISOString(),
     });
     await Promise.all([
@@ -600,5 +614,8 @@ export async function retireLead(db: Db, id: string) {
         db.collection("notes").deleteMany({ leadId: id }),
         db.collection("leads").deleteOne({ _id: lead._id }),
     ]);
-    return { ok: true, message: `${lead.companyName} removed after ${MAX_FOLLOW_UPS} unanswered follow-ups.` };
+    return {
+        ok: true,
+        message: `${lead.companyName} removed after ${thread.followUpsSent} unanswered follow-up${thread.followUpsSent === 1 ? "" : "s"}.`,
+    };
 }

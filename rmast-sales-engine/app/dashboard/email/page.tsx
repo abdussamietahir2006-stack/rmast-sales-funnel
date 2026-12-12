@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import MailboxStatus from "@/components/MailboxStatus";
 
-/** Mirrors MAX_FOLLOW_UPS in lib/engine.ts (server-only, so not imported). */
+/** Mirror MAX_FOLLOW_UPS and MAX_UNOPENED_FOLLOW_UPS in lib/engine.ts
+ *  (server-only, so not imported): 4 once they've opened, 1 if never. */
 const MAX_FOLLOW_UPS = 4;
+const MAX_UNOPENED_FOLLOW_UPS = 1;
 
 interface Message {
     _id: string;
@@ -195,7 +197,7 @@ export default function EmailPage() {
                                     </td>
                                     <td className="px-3 py-3.5 sm:px-5">
                                         <span className="whitespace-nowrap tabular-nums font-semibold text-white">
-                                            {t.followUps} / {MAX_FOLLOW_UPS}
+                                            {t.followUps} / {t.opens ? MAX_FOLLOW_UPS : MAX_UNOPENED_FOLLOW_UPS}
                                         </span>
                                         {t.replied && (
                                             <span className="mt-1 block whitespace-nowrap text-xs font-semibold text-[#86EFAC]">✓ Replied</span>

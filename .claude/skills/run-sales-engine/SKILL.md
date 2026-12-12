@@ -162,7 +162,10 @@ node scripts/engine.mjs follow-up <leadId> <followup.json>
 { "content": "Subject: Re: <originalSubject>\n\nHi <first name>,\n\n..." }
 ```
 
-Four follow-ups at most. Every due thread carries a **`followUpPlan`**:
+Follow-ups at most: **4 for a lead who opened** our emails, **1 for a lead
+who never opened any** (if they open that one, they move to an opened track
+and can get up to 4). The engine enforces this through `followUpDue`,
+`maxFollowUps` and `retireDue`. Every due thread carries a **`followUpPlan`**:
 `track`, `step` (1-4), `early`, `newSubject` and `play`, the move for this
 follow-up. **Write the email to its `play`.** The track comes from
 `engagement` (opens of our emails; opens in the first seconds after sending
@@ -172,7 +175,8 @@ are ignored as mail-server scans):
   hesitating: be direct, ask for the call or an easy yes.
 - **`opened`**: opened, didn't reply. It didn't land: ask one question
   they can answer in a word.
-- **`unopened`**: never opened. They probably never saw it: use a **new
+- **`unopened`**: never opened, and gets only this one follow-up, so make it
+  the strongest. They probably never saw it: use a **new
   subject line** (`newSubject: true`, don't start it with "Re:") and lead
   with the most specific finding about their business.
 
@@ -201,7 +205,8 @@ Rules for every follow-up:
 node scripts/engine.mjs retire <leadId>
 ```
 
-This deletes the lead after its 4th follow-up went unanswered for 3 days,
+This deletes the lead once its last follow-up (the 4th, or the only one
+for a lead who never opened) went unanswered for 3 days,
 and remembers the business so it is never added again.
 
 ### f. Summary (inbox mode)
@@ -615,5 +620,15 @@ Then:
 - Mention in one short sentence that you've mocked up the fix for exactly
   this problem (the demo) and a growth report. **Never write a URL or placeholder link**: the app appends
   the real audit and demo links to each message automatically.
+- **New Year offer (through December 31):** the app adds the offer to every
+  email draft itself, as its own paragraph before the sign-off: anyone who
+  signs in December gets 50% off every service for their first 3 months,
+  with a "Reply yes" call to action. **Don't write the offer, any discount or
+  any price yourself**; write the pain-first email as usual and end it with
+  "Best,\nRMAST STUDIO" so the offer lands right above the sign-off. Leave
+  the closing question out of the email draft (the offer's "Reply yes" is
+  the call to action). In December follow-ups you may remind them in one
+  short line that the 50% New Year offer ends December 31, never inventing
+  other terms.
 - No generic filler ("grow your business", "unlock your potential", etc.).
   Only RMAST's five services.

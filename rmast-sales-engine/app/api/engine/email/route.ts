@@ -6,6 +6,7 @@ import {
     FOLLOW_UP_EVERY_DAYS,
     MAX_CONVERSATION_NUDGES,
     MAX_FOLLOW_UPS,
+    MAX_UNOPENED_FOLLOW_UPS,
     OPENED_FOLLOW_UP_AFTER_HOURS,
     RETIRE_AFTER_DAYS,
 } from "@/lib/engine";
@@ -22,8 +23,9 @@ export async function GET(request: Request) {
             rules: {
                 followUpEveryDays: FOLLOW_UP_EVERY_DAYS,
                 maxFollowUps: MAX_FOLLOW_UPS,
+                maxFollowUpsIfNeverOpened: MAX_UNOPENED_FOLLOW_UPS,
                 openedFollowUpAfterHours: OPENED_FOLLOW_UP_AFTER_HOURS,
-                neverMentionOpens: true,
+                mentionOpensOnlyInFirstFollowUpToOpeners: true,
                 retireAfterDays: RETIRE_AFTER_DAYS,
                 maxConversationNudges: MAX_CONVERSATION_NUDGES,
             },

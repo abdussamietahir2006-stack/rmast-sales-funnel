@@ -7,6 +7,7 @@ import {
 } from "@/lib/ai";
 import { fetchExternalText } from "@/lib/safe-fetch";
 import { publicAppUrl } from "@/lib/app-url";
+import { applyOffer } from "@/lib/offer";
 import { fetchBrandAssets, type BrandAssets } from "@/lib/brand-assets";
 import { normalizeDemoSiteBrief, renderDemoSite, type DemoSiteBrief } from "@/lib/demo-site";
 import { isPainBrief, normalizePainDemoBrief, renderPainDemo, type PainDemoBrief } from "@/lib/demo-pain";
@@ -1246,7 +1247,9 @@ export async function applyOutreach(
     for (const channel of OUTREACH_CHANNELS) {
         const message = raw[channel];
         if (typeof message === "string" && message.trim()) {
-            outreachMessages[channel] = appendOutreachLinks(message.trim(), auditLink, demoLink);
+            const withLinks = appendOutreachLinks(message.trim(), auditLink, demoLink);
+            // The email carries the New Year offer while it runs.
+            outreachMessages[channel] = channel === "email" ? applyOffer(withLinks) : withLinks;
         }
     }
 

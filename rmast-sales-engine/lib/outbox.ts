@@ -20,6 +20,7 @@ import {
     type Unavailable,
 } from "@/lib/mailboxes";
 import { publicAppUrl } from "@/lib/app-url";
+import { applyOffer } from "@/lib/offer";
 import { getLead, logActivity, type Lead } from "@/lib/pipeline";
 import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type SendResult } from "@/lib/send";
 
@@ -326,8 +327,11 @@ async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Del
         return "failed";
     }
 
+    // A first email carries the New Year offer while it runs, and never
+    // after it has ended, whenever it was written.
+    const content = item.kind === "first" ? applyOffer(item.content) : item.content;
     const messageObjectId = new ObjectId();
-    const mail = composeLeadEmail(lead, item.content, messageObjectId.toString());
+    const mail = composeLeadEmail(lead, content, messageObjectId.toString());
 
     let providerMessageId: string;
     try {
@@ -377,7 +381,7 @@ async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Del
         return "failed";
     }
 
-    await recordOutbound(db, lead, "email", item.content, { messageObjectId, providerMessageId, mailbox });
+    await recordOutbound(db, lead, "email", content, { messageObjectId, providerMessageId, mailbox });
     await db.sql`
         update outbox set "status" = 'sent', "sentAt" = now(), "messageId" = ${messageObjectId.toString()}, "lastError" = null
         where "_id" = ${item._id}`;
