@@ -18,9 +18,27 @@ describe("New Year offer", () => {
         const out = withOffer(DRAFT);
         expect(out).toContain("50% off every service for their first 3 months");
         expect(out).toContain('Reply "yes" and I\'ll send you exactly what it would cover for your business.');
-        expect(out.indexOf("50% off")).toBeLessThan(out.indexOf("Best,"));
-        expect(out.indexOf("Happy to share if useful.")).toBeLessThan(out.indexOf("50% off"));
+        expect(out.indexOf("gets 50% off")).toBeLessThan(out.indexOf("Best,"));
+        expect(out.indexOf("Happy to share if useful.")).toBeLessThan(out.indexOf("gets 50% off"));
         expect(withoutOffer(out)).toBe(DRAFT);
+    });
+
+    it("leads the subject with the offer, keeping the original subject after it", () => {
+        const out = withOffer(DRAFT);
+        expect(out.split("\n")[0]).toBe("Subject: New Year 50% off for 3 months: Your 150+ reviews aren't on your site");
+    });
+
+    it("adds the subject to a draft that already has the offer paragraph", () => {
+        const paragraphOnly = withOffer(DRAFT).replace("New Year 50% off for 3 months: ", "");
+        expect(withOffer(paragraphOnly)).toBe(withOffer(DRAFT));
+    });
+
+    it("gives a draft without a subject the offer as its subject, and takes it away after", () => {
+        const noSubject = DRAFT.replace(/^Subject:.*\n\n/, "");
+        const out = withOffer(noSubject);
+        expect(out.split("\n")[0]).toBe("Subject: New Year 50% off for 3 months");
+        expect(withOffer(out)).toBe(out);
+        expect(withoutOffer(out)).toBe(noSubject);
     });
 
     it("never adds it twice", () => {
@@ -31,7 +49,7 @@ describe("New Year offer", () => {
     it("goes before the links when there's no sign-off", () => {
         const noSignOff = DRAFT.replace("\n\nBest,\nRMAST STUDIO", "");
         const out = withOffer(noSignOff);
-        expect(out.indexOf("50% off")).toBeLessThan(out.indexOf("Growth Report:"));
+        expect(out.indexOf("gets 50% off")).toBeLessThan(out.indexOf("Growth Report:"));
     });
 
     it("runs through December and comes out after it ends", () => {
