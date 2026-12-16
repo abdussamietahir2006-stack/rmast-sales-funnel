@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { logActivity } from "@/lib/pipeline";
+import { recordPageViewAsOpen } from "@/lib/page-view-open";
 
 /**
  * Public audit report data, addressed by slug.
@@ -53,6 +54,7 @@ export async function GET(
             );
 
         await logActivity(db, leadId, "audit_viewed", "Audit page was viewed");
+        await recordPageViewAsOpen(db, leadId, "audit");
 
         return NextResponse.json(
             {

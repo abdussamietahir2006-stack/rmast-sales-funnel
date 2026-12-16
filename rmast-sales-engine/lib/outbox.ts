@@ -364,7 +364,7 @@ async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Del
     // after it has ended, whenever it was written.
     const content = item.kind === "first" ? applyOffer(item.content) : item.content;
     const messageObjectId = new ObjectId();
-    const mail = composeLeadEmail(lead, content, messageObjectId.toString());
+    const mail = composeLeadEmail(lead, content);
 
     let providerMessageId: string;
     try {

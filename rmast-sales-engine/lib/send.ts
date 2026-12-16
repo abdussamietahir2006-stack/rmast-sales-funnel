@@ -123,13 +123,6 @@ export interface EmailOptions {
     inReplyTo?: string;
 }
 
-/** A 1x1 image whose URL records that this email was opened. Signed, so
- *  nobody can fake opens for a message by guessing ids. */
-function trackingPixel(trackingId: string): string {
-    const src = `${appUrl()}/api/public/track/open?t=${encodeURIComponent(signValue("open", trackingId))}`;
-    return `<img src="${src}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;opacity:0">`;
-}
-
 export interface ComposedEmail {
     subject: string;
     html: string;
@@ -169,11 +162,15 @@ export function composeEmail(
     };
 }
 
-/** The outreach email for one lead, with its open-tracking pixel. */
-export function composeLeadEmail(lead: Lead, content: string, trackingId: string): ComposedEmail {
+/**
+ * The outreach email for one lead. No open-tracking pixel: a hidden remote
+ * image is a spam signal for cold email, and opens were unreliable anyway
+ * (Apple Mail pre-loads, Outlook blocks). Interest is read from demo and
+ * audit page views and replies instead (see getEmailThreads in lib/engine.ts).
+ */
+export function composeLeadEmail(lead: Lead, content: string): ComposedEmail {
     return composeEmail(content, lead.companyName, {
         optOutUrl: unsubscribeUrl(lead._id.toString()),
-        trackingPixelHtml: trackingPixel(trackingId),
     });
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ObjectId } from "@/lib/db";
 import { getDb } from "@/lib/db";
 import { logActivity } from "@/lib/pipeline";
+import { recordPageViewAsOpen } from "@/lib/page-view-open";
 
 export async function GET(
     _request: Request,
@@ -34,6 +35,7 @@ export async function GET(
             );
 
         await logActivity(db, id, "demo_viewed", "Demo page was viewed");
+        await recordPageViewAsOpen(db, id, "demo");
 
         return NextResponse.json(
             { html: lead.demoHtml, companyName: lead.companyName },
