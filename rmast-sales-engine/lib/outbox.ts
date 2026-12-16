@@ -32,15 +32,16 @@ import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type
  *   - first emails rotate between the two mailboxes, A, B, A, B...;
  *   - a lead's follow-ups and replies always come from the mailbox that sent
  *     its first email;
- *   - each mailbox sends at most SENDER_DAILY_CAP a day, the rest waits for
- *     tomorrow;
+ *   - each mailbox sends at most the daily cap of FIRST emails a day (set
+ *     on the dashboard, see getDailyCap), the rest waits for tomorrow;
+ *     follow-ups don't count toward the cap and aren't held by it;
  *   - never a burst: each mailbox waits 5-6 minutes between its own emails
  *     and any two emails are 1-2 minutes apart, so the mailboxes take turns
  *     (A, B a minute later, A again 5 minutes after its last, ...);
  *   - a mailbox that fails is logged, skipped for a while, and new leads go
  *     to the other one (a started thread waits for its own mailbox).
- * Answers to leads who replied aren't held to the cap or the spacing: that's
- * a live conversation, not outreach volume.
+ * Answers to leads who replied aren't held to the cap or the spacing, and
+ * don't count either: that's a live conversation, not outreach volume.
  *
  * The state is in Postgres (tables mailboxes, outreachState, outbox) and
  * every decision is taken under row locks, so it holds across serverless
@@ -66,6 +67,31 @@ interface OutboxRow {
 
 const STATE_ID = "outreach";
 const STUCK_AFTER = "10 minutes";
+
+/** The highest daily cap the dashboard accepts. */
+export const MAX_DAILY_CAP = 500;
+
+/**
+ * First-contact emails each mailbox may send per day: the value set on the
+ * dashboard (outreachState.extra.dailyCap), else SENDER_DAILY_CAP, else 20.
+ */
+export async function getDailyCap(db: Db): Promise<number> {
+    const [row] = await db.sql<{ cap: unknown }[]>`
+        select "extra"->'dailyCap' as "cap" from "outreachState" where "_id" = ${STATE_ID}`;
+    const n = Math.floor(Number(row?.cap));
+    return row?.cap != null && Number.isFinite(n) && n >= 0 ? n : dailyCap();
+}
+
+/** Saves the daily cap. Returns the saved value, or null when it isn't a whole number from 1 to MAX_DAILY_CAP. */
+export async function setDailyCap(db: Db, value: unknown): Promise<number | null> {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_DAILY_CAP) return null;
+    await db.sql`insert into "outreachState" ("_id") values (${STATE_ID}) on conflict do nothing`;
+    await db.sql`
+        update "outreachState" set "extra" = coalesce("extra", '{}'::jsonb) || jsonb_build_object('dailyCap', ${n}::int)
+        where "_id" = ${STATE_ID}`;
+    return n;
+}
 
 function describeError(error: unknown): string {
     const e = (error || {}) as { responseCode?: number; message?: string; code?: string };
@@ -178,7 +204,7 @@ type Claim =
 
 /** Picks the next email to send and reserves its mailbox, under row locks. */
 async function claimNext(db: Db): Promise<Claim> {
-    const cap = dailyCap();
+    const cap = await getDailyCap(db);
     const today = planDate();
     const now = Date.now();
 
@@ -215,8 +241,11 @@ async function claimNext(db: Db): Promise<Claim> {
         let wait = Infinity;
 
         for (const item of items) {
-            const ignoreCap = item.kind === "reply";
-            if (!ignoreCap && spacingWait > 0) {
+            // Only first emails count toward and are held by the daily cap;
+            // answers to replies also skip the spacing.
+            const ignoreCap = item.kind !== "first";
+            const unspaced = item.kind === "reply";
+            if (!unspaced && spacingWait > 0) {
                 wait = Math.min(wait, spacingWait);
                 continue;
             }
@@ -236,7 +265,7 @@ async function claimNext(db: Db): Promise<Claim> {
                 }
                 // Its mailbox sent recently: wait, and let the other mailbox
                 // take the next email meanwhile.
-                if (!ignoreCap && spacedOut(item.mailbox)) {
+                if (!unspaced && spacedOut(item.mailbox)) {
                     wait = Math.min(wait, boxWait.get(item.mailbox)!);
                     continue;
                 }
@@ -267,14 +296,16 @@ async function claimNext(db: Db): Promise<Claim> {
             await tx`
                 update outbox set "status" = 'sending', "mailbox" = ${mailbox}, "attempts" = "attempts" + 1, "claimedAt" = now()
                 where "_id" = ${item._id}`;
-            await tx`
-                update mailboxes set
-                    "sentToday" = case when "day" = ${today}::date then "sentToday" + 1 else 1 end,
-                    "day" = ${today}::date,
-                    "lastUsedAt" = now()
-                where "_id" = ${mailbox}`;
             if (item.kind === "first") {
+                await tx`
+                    update mailboxes set
+                        "sentToday" = case when "day" = ${today}::date then "sentToday" + 1 else 1 end,
+                        "day" = ${today}::date,
+                        "lastUsedAt" = now()
+                    where "_id" = ${mailbox}`;
                 await tx`update "outreachState" set "lastSender" = ${mailbox} where "_id" = ${STATE_ID}`;
+            } else {
+                await tx`update mailboxes set "lastUsedAt" = now() where "_id" = ${mailbox}`;
             }
             if (item.kind !== "reply") {
                 await tx`update "outreachState" set "nextSendAt" = ${new Date(now + nextGapMs())} where "_id" = ${STATE_ID}`;
@@ -288,10 +319,13 @@ async function claimNext(db: Db): Promise<Claim> {
 }
 
 /** Gives back a reserved slot when nothing was actually delivered. */
-async function releaseSlot(db: Db, mailbox: MailboxId, wasOutreach: boolean) {
-    await db.sql`
-        update mailboxes set "sentToday" = greatest("sentToday" - 1, 0)
-        where "_id" = ${mailbox} and "day" = ${planDate()}::date`;
+async function releaseSlot(db: Db, mailbox: MailboxId, kind: OutboxKind) {
+    if (kind === "first") {
+        await db.sql`
+            update mailboxes set "sentToday" = greatest("sentToday" - 1, 0)
+            where "_id" = ${mailbox} and "day" = ${planDate()}::date`;
+    }
+    const wasOutreach = kind !== "reply";
     // Nothing went out, so the next email needn't wait out the gap.
     if (wasOutreach) {
         await db.sql`update "outreachState" set "nextSendAt" = now() where "_id" = ${STATE_ID}`;
@@ -304,7 +338,6 @@ type Delivery = "sent" | "failed" | "cancelled" | "mailbox-failed";
 async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Delivery> {
     const config = mailboxConfig(mailbox)!;
     const lead = await getLead(db, item.leadId);
-    const outreach = item.kind !== "reply";
 
     const finishLead = async (set: Record<string, unknown> = {}) => {
         if (!lead) return;
@@ -316,13 +349,13 @@ async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Del
 
     if (!lead || (await isSuppressed(db, lead))) {
         await db.sql`update outbox set "status" = 'cancelled', "lastError" = 'Lead opted out or was removed.' where "_id" = ${item._id}`;
-        await releaseSlot(db, mailbox, outreach);
+        await releaseSlot(db, mailbox, item.kind);
         await finishLead();
         return "cancelled";
     }
     if (!lead.email) {
         await db.sql`update outbox set "status" = 'failed', "lastError" = 'The lead has no email address.' where "_id" = ${item._id}`;
-        await releaseSlot(db, mailbox, outreach);
+        await releaseSlot(db, mailbox, item.kind);
         await finishLead();
         return "failed";
     }
@@ -347,7 +380,7 @@ async function deliver(db: Db, item: OutboxRow, mailbox: MailboxId): Promise<Del
         providerMessageId = info.messageId;
     } catch (error) {
         const detail = describeError(error);
-        await releaseSlot(db, mailbox, outreach);
+        await releaseSlot(db, mailbox, item.kind);
 
         if (isMailboxFailure(error)) {
             console.error(
@@ -527,7 +560,7 @@ export async function leadsWithQueuedEmail(db: Db): Promise<Set<string>> {
 
 /** For the dashboard: each mailbox's health and today's count, and the queue. */
 export async function outreachStatus(db: Db) {
-    const cap = dailyCap();
+    const cap = await getDailyCap(db);
     const today = planDate();
     const now = Date.now();
     const boxRows = await db.sql`

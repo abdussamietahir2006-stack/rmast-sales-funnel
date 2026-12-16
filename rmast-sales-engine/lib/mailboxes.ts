@@ -69,7 +69,7 @@ export function configuredMailboxes(env: Env = process.env): MailboxConfig[] {
     return MAILBOX_IDS.map((id) => mailboxConfig(id, env)).filter((m): m is MailboxConfig => m !== null);
 }
 
-/** Outreach emails each mailbox may send per day (SENDER_DAILY_CAP, default 20). */
+/** Default first-contact emails per mailbox per day (SENDER_DAILY_CAP, default 20); the dashboard value wins (getDailyCap in lib/outbox.ts). */
 export function dailyCap(env: Env = process.env): number {
     const n = Math.floor(Number(env.SENDER_DAILY_CAP));
     return env.SENDER_DAILY_CAP?.trim() && Number.isFinite(n) && n >= 0 ? n : 20;

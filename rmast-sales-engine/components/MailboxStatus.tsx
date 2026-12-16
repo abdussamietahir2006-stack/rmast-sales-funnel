@@ -27,8 +27,9 @@ function when(iso: string | null): string {
     return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-function useMailboxStatus(): Status | null {
+function useMailboxStatus(): [Status | null, () => void] {
     const [status, setStatus] = useState<Status | null>(null);
+    const [tick, setTick] = useState(0);
     useEffect(() => {
         let cancelled = false;
         const load = () =>
@@ -44,13 +45,64 @@ function useMailboxStatus(): Status | null {
             cancelled = true;
             clearInterval(timer);
         };
-    }, []);
-    return status;
+    }, [tick]);
+    return [status, () => setTick((t) => t + 1)];
+}
+
+/** Edits the daily cap of first-contact emails per mailbox. */
+function DailyCapEditor({ cap, onSaved }: { cap: number; onSaved: () => void }) {
+    const [value, setValue] = useState(String(cap));
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState<string | null>(null);
+    const save = async () => {
+        setSaving(true);
+        setMessage(null);
+        try {
+            const res = await fetch("/api/mailboxes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ dailyCap: Number(value) }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || "Could not save");
+            setMessage(`Saved: ${data.dailyCap} per mailbox per day.`);
+            onSaved();
+        } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Could not save");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <label htmlFor="daily-cap">New-lead emails per mailbox per day:</label>
+            <input
+                id="daily-cap"
+                type="number"
+                min={1}
+                max={500}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className="w-20 rounded border border-[#164E53] bg-[#050B0D] px-2 py-1 text-sm tabular-nums text-white"
+            />
+            <button
+                type="button"
+                onClick={save}
+                disabled={saving || value === String(cap)}
+                className="rounded bg-[#2DD4BF] px-3 py-1 font-semibold text-[#050B0D] disabled:opacity-40"
+            >
+                {saving ? "Saving..." : "Save"}
+            </button>
+            <span className="text-slate-500">Follow-ups and replies don&apos;t count.</span>
+            {message && <span className="text-slate-300">{message}</span>}
+        </div>
+    );
 }
 
 /** A red strip on every dashboard page while a sender mailbox is failing. */
 export function MailboxAlert() {
-    const status = useMailboxStatus();
+    const [status] = useMailboxStatus();
     const failing = status?.mailboxes.filter((m) => m.configured && m.failing) || [];
     if (failing.length === 0) return null;
     return (
@@ -67,7 +119,7 @@ export function MailboxAlert() {
 
 /** Both sender mailboxes, today's counts, the send queue and recent failures. */
 export default function MailboxStatus() {
-    const status = useMailboxStatus();
+    const [status, reload] = useMailboxStatus();
     if (!status) return null;
     const { queue } = status;
 
@@ -119,7 +171,7 @@ export default function MailboxStatus() {
                                         <div className="h-full rounded-full bg-[#2DD4BF]" style={{ width: `${pct}%` }} />
                                     </div>
                                     <p className="mt-1.5 text-xs tabular-nums text-slate-400">
-                                        {m.sentToday} / {m.cap} sent today
+                                        {m.sentToday} / {m.cap} new-lead emails today
                                     </p>
                                 </>
                             )}
@@ -132,6 +184,8 @@ export default function MailboxStatus() {
                     );
                 })}
             </div>
+
+            <DailyCapEditor key={status.mailboxes[0]?.cap ?? 20} cap={status.mailboxes[0]?.cap ?? 20} onSaved={reload} />
 
             <p className="mt-4 text-xs text-slate-400">
                 Queue: <span className="font-semibold text-white">{queue.queued}</span> waiting
