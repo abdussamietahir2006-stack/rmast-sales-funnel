@@ -35,9 +35,9 @@ import { composeLeadEmail, isSuppressed, recordOutbound, type EmailOptions, type
  *   - each mailbox sends at most the daily cap of FIRST emails a day (set
  *     on the dashboard, see getDailyCap), the rest waits for tomorrow;
  *     follow-ups don't count toward the cap and aren't held by it;
- *   - never a burst: each mailbox waits 5-6 minutes between its own emails
- *     and any two emails are 1-2 minutes apart, so the mailboxes take turns
- *     (A, B a minute later, A again 5 minutes after its last, ...);
+ *   - never a burst: any two outreach emails are 5-6 minutes apart, whichever
+ *     mailbox sends them, and the mailboxes take turns (A, B 5 minutes
+ *     later, A again 5 minutes after that, ...);
  *   - a mailbox that fails is logged, skipped for a while, and new leads go
  *     to the other one (a started thread waits for its own mailbox).
  * Answers to leads who replied aren't held to the cap or the spacing, and
@@ -191,7 +191,7 @@ export async function enqueueEmail(
         queued: true,
         message: later
             ? `Queued for ${lead.email}: ${row.lastError || "it goes out tomorrow."}`
-            : `Queued for ${lead.email}${ahead[0].n > 0 ? ` behind ${ahead[0].n} other email${ahead[0].n === 1 ? "" : "s"}` : ""}; the two mailboxes take turns, each sending one every 5 minutes.`,
+            : `Queued for ${lead.email}${ahead[0].n > 0 ? ` behind ${ahead[0].n} other email${ahead[0].n === 1 ? "" : "s"}` : ""}; one email goes out every 5 minutes, the two mailboxes taking turns.`,
     };
 }
 

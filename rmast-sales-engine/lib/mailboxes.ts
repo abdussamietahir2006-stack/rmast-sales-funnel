@@ -79,14 +79,14 @@ export function dailyCap(env: Env = process.env): number {
 export const FAILURE_COOLDOWN_MS = 30 * 60 * 1000;
 /** A thread email waiting on its own (failed) mailbox is retried after this. */
 export const RETRY_AFTER_FAILURE_MS = 15 * 60 * 1000;
-/** Between any two outreach emails (either mailbox): 1 to 2 minutes. */
-export const MIN_GAP_MS = 1 * 60 * 1000;
-export const MAX_GAP_MS = 2 * 60 * 1000;
+/** Between any two outreach emails (either mailbox): 5 to 6 minutes. */
+export const MIN_GAP_MS = 5 * 60 * 1000;
+export const MAX_GAP_MS = 6 * 60 * 1000;
 /** Between two outreach emails from the same mailbox: 5 to 6 minutes. */
 export const MAILBOX_MIN_GAP_MS = 5 * 60 * 1000;
 export const MAILBOX_MAX_GAP_MS = 6 * 60 * 1000;
 
-/** A random wait of 1 to 2 minutes before the next outreach email from either mailbox. */
+/** A random wait of 5 to 6 minutes before the next outreach email from either mailbox. */
 export function nextGapMs(random: () => number = Math.random): number {
     return Math.round(MIN_GAP_MS + random() * (MAX_GAP_MS - MIN_GAP_MS));
 }

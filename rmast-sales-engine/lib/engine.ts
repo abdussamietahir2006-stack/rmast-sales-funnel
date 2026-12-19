@@ -423,7 +423,7 @@ export async function getEmailThreads(db: Db) {
                 followUpsSent,
                 // 1 if they never opened anything, 4 once they have.
                 maxFollowUps: followUpLimit,
-                // An email to them is waiting in the send queue (5 min per mailbox, daily caps).
+                // An email to them is waiting in the send queue (one email every 5 minutes, daily caps).
                 queuedEmail,
                 // Their reply is the latest message and nothing has answered it.
                 needsReply: replied && !optedOut && !queuedEmail && last.direction === "inbound",

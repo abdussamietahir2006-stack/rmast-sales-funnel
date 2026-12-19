@@ -5,7 +5,7 @@ import { drainOutbox, kickOutbox } from "@/lib/outbox";
 
 /**
  * Sends the outreach emails that are due, one at a time: the two mailboxes
- * take turns and each waits 5 minutes between its own emails.
+ * take turns and any two emails go out 5 minutes apart.
  *
  * Answers at once and drains in the background for up to ~4 minutes. If
  * emails are still waiting, it then starts a fresh run of itself, so the
