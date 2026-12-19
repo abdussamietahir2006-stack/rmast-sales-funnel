@@ -139,7 +139,7 @@ node scripts/engine.mjs send-reply <leadId> <reply.json>
   them to reply with the slot that suits them, then when they confirm a
   specific time, record it with `meeting` and confirm it back to them.
 - Never promise prices, timelines, discounts or contract terms; say they'll
-  be covered on the call. Only RMAST's five services. Keep it short (3-6
+  be covered on the call. Only RMAST's three packages. Keep it short (3-6
   sentences), warm and specific to their business.
 - A clear "not interested": record the sentiment and don't answer.
 - A question you can't answer honestly from their audit and RMAST's services:
@@ -391,9 +391,24 @@ everything in the context and your research; where information is missing,
 say so instead of inventing it. Never invent reviews, prices, awards, years
 in business, client counts or statistics.
 
-RMAST STUDIO's services are exactly: **Website Development, Software
-Development, Social Media Management, Bookkeeping, Virtual Assistant**. Only
-ever recommend or pitch these when talking about RMAST.
+RMAST STUDIO sells exactly three packages (the list lives in
+`rmast-sales-engine/lib/services.ts`). Only ever recommend or pitch these
+when talking about RMAST, by package name, saying which part of it applies:
+
+- **Creative Assistance:** social media management and a posting calendar;
+  posts, reels and stories made for them; graphic design (listing and promo
+  graphics, flyers, branded templates); short-form video editing; branding
+  and copywriting.
+- **Technical Assistance:** website design and development, landing pages;
+  custom software and CRM setup; automations and integrations between their
+  tools; website maintenance, speed and search (SEO) fixes.
+- **Virtual Assistance:** inbox and calendar management, appointment
+  scheduling; lead follow-up and keeping their CRM up to date; customer
+  support and answering enquiries; data entry, research and admin;
+  bookkeeping.
+
+Never pitch "web development" or "social media management" as services on
+their own: they are parts of Technical and Creative Assistance.
 
 ### activity
 
@@ -468,7 +483,7 @@ No phone numbers, emails or other contact details.
   "actionPlan": [{ "phase": "First 30 days", "items": ["..."] },
                  { "phase": "Days 31-60", "items": ["..."] },
                  { "phase": "Days 61-90", "items": ["..."] }],
-  "howWeHelp": [{ "service": "one of the five RMAST services", "outcome": "1 sentence tied to a finding" }]
+  "howWeHelp": [{ "service": "Creative Assistance | Technical Assistance | Virtual Assistance", "outcome": "1 sentence: the part of the package that fixes a finding" }]
 }
 ```
 
@@ -476,7 +491,7 @@ Cover **all** of `auditAreas`, in order. A whole-business audit, not just the
 website. Scores consistent with the analysis where they overlap. Report
 missing data as a finding ("We couldn't find an Instagram profile for you").
 Audit recommendations may cover anything that genuinely helps; `howWeHelp`
-only the five services, and only where they address a finding.
+only the three packages, and only where they address a finding.
 
 ### demo
 
@@ -527,7 +542,7 @@ Pain demo rules:
   must come from the research and audit. Mock-up content (posts, chat
   messages) must be things they'd plausibly post or say: their real
   listings, area and services, never invented prices, awards or reviews.
-- `plan`: 3 steps, each one of RMAST's five services applied to this pain.
+- `plan`: 3 steps, each one of RMAST's three packages (by name) applied to this pain.
 - Colors as below (their brand colors first); a light background.
 
 **Website demo** (no `kind`), only when the pain *is* their website (no site,
@@ -631,4 +646,7 @@ Then:
   short line that the 50% New Year offer ends December 31, never inventing
   other terms.
 - No generic filler ("grow your business", "unlock your potential", etc.).
-  Only RMAST's five services.
+  Only RMAST's three packages. When the email names what RMAST would do,
+  name the package and the part that fixes their pain (e.g. "our Creative
+  Assistance team would run your Instagram"). The app's offer paragraph
+  lists all three packages and what they cover, so don't list them again.

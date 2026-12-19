@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import type { AuditArea, AuditReport } from "@/models/lead";
+import { SERVICE_PACKAGES } from "@/lib/services";
 
 const STATUS_STYLES: Record<AuditArea["status"], { text: string; bar: string; chip: string }> = {
     strong: { text: "text-[#4ADE80]", bar: "bg-[#4ADE80]", chip: "border-[#1E3A2B] bg-[#121C16] text-[#4ADE80]" },
@@ -435,11 +436,11 @@ export default function AuditPage() {
                                     className="w-full rounded-lg border border-[#132E32] bg-[#070C0E] px-3.5 py-2.5 text-sm text-slate-100 focus:border-[#2DD4BF] focus:outline-none transition-all duration-200"
                                 >
                                     <option value="">Select...</option>
-                                    <option value="Website Development">Website Development</option>
-                                    <option value="Software Development">Software Development</option>
-                                    <option value="Social Media Management">Social Media Management</option>
-                                    <option value="Bookkeeping">Bookkeeping</option>
-                                    <option value="Virtual Assistant">Virtual Assistant</option>
+                                    {SERVICE_PACKAGES.map((s) => (
+                                        <option key={s.name} value={s.name}>
+                                            {s.name} ({s.short})
+                                        </option>
+                                    ))}
                                     <option value="Other">Other</option>
                                 </select>
                             </div>

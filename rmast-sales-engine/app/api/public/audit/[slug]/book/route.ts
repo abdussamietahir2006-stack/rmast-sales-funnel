@@ -4,15 +4,9 @@ import { logActivity } from "@/lib/pipeline";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { sendNotification } from "@/lib/send";
 import { publicAppUrl } from "@/lib/app-url";
+import { SERVICE_NAMES } from "@/lib/services";
 
-const SERVICES = [
-    "Website Development",
-    "Software Development",
-    "Social Media Management",
-    "Bookkeeping",
-    "Virtual Assistant",
-    "Other",
-];
+const SERVICES = [...SERVICE_NAMES, "Other"];
 
 /** Statuses a booking is allowed to advance a lead out of. */
 const ADVANCEABLE_STATUSES = ["New", "Analyzing", "Analyzed", "Contacted", "Replied"];

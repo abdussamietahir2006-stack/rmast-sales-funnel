@@ -12,6 +12,7 @@ import { fetchBrandAssets, type BrandAssets } from "@/lib/brand-assets";
 import { normalizeDemoSiteBrief, renderDemoSite, type DemoSiteBrief } from "@/lib/demo-site";
 import { isPainBrief, normalizePainDemoBrief, renderPainDemo, type PainDemoBrief } from "@/lib/demo-pain";
 import type { AuditArea, AuditReport } from "@/models/lead";
+import { serviceNameList, servicesForPrompt } from "@/lib/services";
 
 /**
  * The lead pipeline, as plain functions.
@@ -288,10 +289,10 @@ Based on this business's niche and the fact that they ${lead.website ? "have a w
         }, provide a realistic growth analysis. Score each category 0-100.
 Be specific to a business of this type and location, not generic.
 
-Recommendations must ONLY suggest services RMAST STUDIO actually offers:
-Website Development, Software Development, Social Media Management,
-Bookkeeping, or Virtual Assistant services. Do not suggest anything
-outside this list.
+Recommendations must ONLY suggest what RMAST STUDIO actually offers, its
+three packages (name the package, and the part of it that applies):
+${servicesForPrompt()}
+Do not suggest anything outside these.
 
 Return JSON in this exact shape:
 {
@@ -800,9 +801,10 @@ Rules:
   than inventing reviews, numbers, staff, prices or opening hours.
 - Write to the owner as "you". Be direct and honest, but constructive.
 - Recommendations may cover anything that would genuinely help the business.
-- "howWeHelp" may ONLY use these RMAST STUDIO services: Website Development,
-  Software Development, Social Media Management, Bookkeeping, Virtual
-  Assistant. Include only the ones that address findings in this audit.
+- "howWeHelp" may ONLY use RMAST STUDIO's three packages; "service" is the
+  package name and "outcome" names the part of it that fixes the finding:
+${servicesForPrompt()}
+  Include only the packages that address findings in this audit.
 - Plain text in every field, no markdown.
 
 Return JSON exactly:
@@ -1146,8 +1148,10 @@ ${competitors.map((c) => `- ${c.name}: ${c.strength}`).join("\n")}
 
     return `
 You are writing a cold outreach message on behalf of RMAST STUDIO, a growth
-agency offering: Website Development, Software Development, Social Media
-Management, Bookkeeping, and Virtual Assistant services.
+agency offering three packages, ${serviceNameList()}:
+${servicesForPrompt()}
+When you mention what RMAST can do, name the package and the part of it that
+fixes their problem. Never pitch anything outside these packages.
 
 Business being contacted:
 - Name: ${lead.companyName}

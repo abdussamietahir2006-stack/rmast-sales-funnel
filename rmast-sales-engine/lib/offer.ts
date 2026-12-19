@@ -1,3 +1,5 @@
+import { servicesInline } from "@/lib/services";
+
 /**
  * The New Year offer in first-contact emails: 50% off every RMAST service
  * for the first 3 months, for anyone who signs in December.
@@ -23,7 +25,7 @@ export function offerActive(now: Date = new Date()): boolean {
 export function offerParagraph(): string {
     return (
         `And since it's the end of the year: anyone who signs with us in December ${MARKER} for their first 3 months. ` +
-        `That's websites, custom software and CRMs, social media management, bookkeeping and virtual assistants, all at half price. ` +
+        `That covers all three of our packages: ${servicesInline()}, all at half price. ` +
         `Reply "yes" and I'll send you exactly what it would cover for your business.`
     );
 }

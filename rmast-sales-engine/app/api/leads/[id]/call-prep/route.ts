@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getLead } from "@/lib/pipeline";
 import { callGeminiJson, isQuotaError } from "@/lib/ai";
+import { servicesForPrompt } from "@/lib/services";
 
 interface TalkingPoints {
     talkingPoints: string[];
@@ -35,8 +36,8 @@ export async function GET(
                 const result = await callGeminiJson<TalkingPoints>(
                     `
 Prepare a sales rep for a discovery call with this business on behalf of
-RMAST STUDIO (services: Website Development, Software Development, Social
-Media Management, Bookkeeping, Virtual Assistant).
+RMAST STUDIO, which offers three packages:
+${servicesForPrompt()}
 
 Business: ${lead.companyName} (${lead.niche} in ${lead.location}, ${lead.market})
 Growth score: ${lead.growthScore}/100
